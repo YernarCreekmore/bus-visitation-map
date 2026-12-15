@@ -880,7 +880,7 @@ function buildPrintHtml(a,ws){
   const bd=areaBreakdown(a);
   const streets=(a.streets||[]).join(", ");
   return '<!doctype html><html><head><meta charset="utf-8"><title>Area '+a.id+' print</title><style>@page{size:Letter;margin:11mm}body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#000;margin:0}.ph{font-size:21px;font-weight:800;margin:0 0 2px}.ps{font-size:13px;margin:1px 0}svg{width:100%;height:auto;display:block;border:1px solid #cbd5e1;border-radius:6px;margin:8px 0}.plg{font-size:13px;margin:6px 0 2px}.pft{font-size:11px;color:#374151;margin-top:6px}</style></head><body>'
-    +'<div class="ph">Area '+a.id+' of '+AREAS.length+' &middot; '+(a.group?escA(a.group):"Unassigned")+'</div>'
+    +'<div class="ph">Area '+a.id+' &middot; '+(a.group?escA(a.group):"Unassigned")+'</div>'
     +(ws?'<div class="ps"><b>Worksheet:</b> write <b>W</b> wants to come, <b>T</b> thinking, <b>N</b> not home or <b>X</b> do not visit in the box beside each house.</div>':'')+'<div class="ps">&asymp;'+areaHomeCount(a)+' homes &middot; '+areaMarked(a)+' marked &middot; printed '+dateStr+'</div>'
     +(streets?'<div class="ps">Streets: '+escA(streets)+'</div>':'')
     +'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+w.toFixed(0)+' '+hh.toFixed(0)+'">'+sv+'</svg>'
@@ -908,24 +908,17 @@ function adminKeyHtml(){
     const on=keyAreaId===a.id;
     return '<button class="cbtn" style="padding:5px 12px;font-size:13px'+(on?';border-color:#47779f;background:#47779f;color:#fff':'')+'" onclick="keyPickArea('+a.id+')">Area '+a.id+(a.group?' &middot; '+escA(a.group):'')+'</button>';
   }).join("");
-  h+='<span style="display:inline-flex;align-items:center;gap:4px"><input type="number" min="1" id="keyNumIn" placeholder="Area #" style="width:80px;padding:5px 8px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px" onkeydown="if(event.keyCode==13)keyNumGo()"><button class="cbtn" style="padding:5px 12px;font-size:13px" onclick="keyNumGo()">Go</button></span></div>';
-  if(!keyAreaId){ h+='<div style="font-size:12px;color:#64748b">Pick an area by tapping it or typing its number.</div>'; return h; }
+  h+='</div>';
+  if(!keyAreaId){ h+='<div style="font-size:12px;color:#64748b">Pick an area by tapping it.</div>'; return h; }
   const a=AREAS.find(function(x){return x.id===keyAreaId;}); if(!a) return h;
   h+='<div style="border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;margin:4px 0 10px">';
-  h+='<div style="font-weight:700;font-size:14px;color:#0f172a">Area '+a.id+' of '+AREAS.length+(a.group?' &middot; '+escA(a.group):'')+'</div>';
+  h+='<div style="font-weight:700;font-size:14px;color:#0f172a">Area '+a.id+(a.group?' &middot; '+escA(a.group):'')+'</div>';
   h+='<div style="font-size:12px;color:#64748b;margin:2px 0 8px">'+areaHomeCount(a)+' homes &middot; '+areaMarked(a)+' already marked &middot; keying for '+fmtDate(dv)+'</div>';
   h+='<button class="pbtn" onclick="keyStart()">Start keying on the map</button></div>';
   return h;
 }
 function keyPickArea(id){ keyAreaId=id; rerenderPanel(); }
 function keySetDate(v){ if(v) keyDate=v; rerenderPanel(); }
-function keyNumGo(){
-  const el=document.getElementById("keyNumIn"); if(!el) return;
-  const n=parseInt(el.value,10);
-  const a=AREAS.find(function(x){return x.id===n;});
-  if(!a){ el.value=""; el.placeholder="No area "+n; return; }
-  keyPickArea(n);
-}
 function keyStart(){
   const a=AREAS.find(function(x){return x.id===keyAreaId;}); if(!a) return;
   keyMode=true;
