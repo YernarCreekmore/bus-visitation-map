@@ -778,12 +778,12 @@ let saveTimer=null, pinsData=[], lastAnalysis=null;
 
 /* ---- v18: zoom-gated dots, printable report, quick-key entry, backup file ---- */
 let showAllDots=false, lastDotsState=true;
-function dotsVisible(){ return showAllDots||map.getZoom()>=16; }
+function dotsVisible(){ if(keyMode) return true; return showAllDots||map.getZoom()>=16; }
 
 /* ---- printable report: one black-and-white page per circled area ---- */
-function printArea(id){
+function printArea(id,ws){
   const a=AREAS.find(function(x){return x.id===id;}); if(!a) return;
-  const html=buildPrintHtml(a);
+  const html=buildPrintHtml(a,!!ws);
   let w=null;
   try{ w=window.open("","_blank"); }catch(e){ w=null; }
   if(w&&w.document){
@@ -806,7 +806,7 @@ function areaHousesIn(a){
   for(let i=0;i<HOUSEPTS.length;i++){ if(pip(HOUSEPTS[i][0],HOUSEPTS[i][1],a.pts)) out.push(i); }
   return out;
 }
-function buildPrintHtml(a){
+function buildPrintHtml(a,ws){
   const lats=a.pts.map(function(p){return p[0];}), lngs=a.pts.map(function(p){return p[1];});
   const lat0=Math.min.apply(null,lats), lat1=Math.max.apply(null,lats);
   const lng0=Math.min.apply(null,lngs), lng1=Math.max.apply(null,lngs);
@@ -815,7 +815,7 @@ function buildPrintHtml(a){
   const midLat=(bLat0+bLat1)/2;
   const MY=110540, MX=111320*Math.cos(midLat*Math.PI/180);
   const mw=Math.max(60,(bLng1-bLng0)*MX), mh=Math.max(60,(bLat1-bLat0)*MY);
-  const MAXW=680, MAXH=790;
+  const MAXW=ws?712:680, MAXH=ws?866:790;
   let w=MAXW, hh=w*mh/mw; if(hh>MAXH){ hh=MAXH; w=hh*mw/mh; }
   const sc=w/mw;
   const px=function(lat,lng){ return [ (lng-bLng0)*MX*sc, hh-(lat-bLat0)*MY*sc ]; };
@@ -832,13 +832,13 @@ function buildPrintHtml(a){
       });
       if(!anyIn||ptsPx.length<2) return;
       const dstr=ptsPx.map(function(p,idx){ return (idx?"L":"M")+p[0].toFixed(1)+" "+p[1].toFixed(1); }).join(" ");
-      sv+='<path d="'+dstr+'" fill="none" stroke="#b6bec6" stroke-width="'+Math.max(2.5,9*sc).toFixed(1)+'" stroke-linecap="round" stroke-linejoin="round"/>';
+      sv+='<path d="'+dstr+'" fill="none" stroke="#b6bec6" stroke-width="'+Math.max(ws?3:2.5,(ws?10:9)*sc).toFixed(1)+'" stroke-linecap="round" stroke-linejoin="round"/>';
       if(len>110){
         const mid=ptsPx[Math.floor(ptsPx.length/2)];
         const a2=ptsPx[Math.max(0,Math.floor(ptsPx.length/2)-1)], b2=ptsPx[Math.min(ptsPx.length-1,Math.floor(ptsPx.length/2)+1)];
         let ang=Math.atan2(b2[1]-a2[1],b2[0]-a2[0])*180/Math.PI;
         if(ang>90||ang<-90) ang+=180;
-        sv+='<text x="'+mid[0].toFixed(1)+'" y="'+mid[1].toFixed(1)+'" font-size="11" font-weight="600" fill="#1f2937" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="middle" transform="rotate('+ang.toFixed(0)+' '+mid[0].toFixed(1)+' '+mid[1].toFixed(1)+')">'+escA(st[0])+'</text>';
+        sv+='<text x="'+mid[0].toFixed(1)+'" y="'+mid[1].toFixed(1)+'" font-size="'+(ws?13:11)+'" font-weight="600" fill="#1f2937" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="middle" transform="rotate('+ang.toFixed(0)+' '+mid[0].toFixed(1)+' '+mid[1].toFixed(1)+')">'+escA(st[0])+'</text>';
       }
     });
   });
@@ -849,10 +849,17 @@ function buildPrintHtml(a){
     let dstr='';
     ring.forEach(function(q,qi){ const p=px(q[1],q[0]); dstr+=(qi?"L":"M")+p[0].toFixed(1)+" "+p[1].toFixed(1)+" "; });
     dstr+="Z";
-    sv+='<path d="'+dstr+'" fill="#fff" stroke="#6b7280" stroke-width="1"/>';
+    sv+='<path d="'+dstr+'" fill="#fff" stroke="#6b7280" stroke-width="'+(ws?1.4:1)+'"/>';
     const m=MARKS[bi]; const c=px(HOUSEPTS[bi][0],HOUSEPTS[bi][1]);
     const code=m&&m.st==="wants_to_come"?"W":m&&m.st==="thinking"?"T":m&&m.st==="not_home"?"N":m&&m.st==="dnv"?"X":m&&m.st==="commercial"?"C":"";
-    if(code){
+    if(ws){
+      if(code){
+        sv+='<rect x="'+(c[0]+5).toFixed(1)+'" y="'+(c[1]-21).toFixed(1)+'" width="16" height="16" rx="2" fill="#fff" stroke="#111" stroke-width="1.4"/>'+'<text x="'+(c[0]+13).toFixed(1)+'" y="'+(c[1]-9).toFixed(1)+'" font-size="12" font-weight="800" fill="#000" text-anchor="middle">'+code+'</text>';
+      } else {
+        sv+='<rect x="'+(c[0]+5).toFixed(1)+'" y="'+(c[1]-21).toFixed(1)+'" width="16" height="16" rx="2" fill="#fff" stroke="#111" stroke-width="1.4"/>';
+        if(HNUM[bi]) sv+='<text x="'+c[0].toFixed(1)+'" y="'+(c[1]+5).toFixed(1)+'" font-size="10" font-weight="700" fill="#475569" stroke="#fff" stroke-width="2.5" paint-order="stroke" text-anchor="middle">'+escA(HNUM[bi])+'</text>';
+      }
+    } else if(code){
       sv+='<text x="'+c[0].toFixed(1)+'" y="'+(c[1]+4).toFixed(1)+'" font-size="13" font-weight="800" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="middle">'+code+'</text>';
     } else if(HNUM[bi]){
       sv+='<text x="'+c[0].toFixed(1)+'" y="'+(c[1]+3).toFixed(1)+'" font-size="7.5" fill="#475569" stroke="#fff" stroke-width="2" paint-order="stroke" text-anchor="middle">'+escA(HNUM[bi])+'</text>';
@@ -873,96 +880,76 @@ function buildPrintHtml(a){
   const bd=areaBreakdown(a);
   const streets=(a.streets||[]).join(", ");
   return '<!doctype html><html><head><meta charset="utf-8"><title>Area '+a.id+' print</title><style>@page{size:Letter;margin:11mm}body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#000;margin:0}.ph{font-size:21px;font-weight:800;margin:0 0 2px}.ps{font-size:13px;margin:1px 0}svg{width:100%;height:auto;display:block;border:1px solid #cbd5e1;border-radius:6px;margin:8px 0}.plg{font-size:13px;margin:6px 0 2px}.pft{font-size:11px;color:#374151;margin-top:6px}</style></head><body>'
-    +'<div class="ph">Area '+a.id+' &middot; '+(a.group?escA(a.group):"Unassigned")+'</div>'
-    +'<div class="ps">&asymp;'+areaHomeCount(a)+' homes &middot; '+areaMarked(a)+' marked &middot; printed '+dateStr+'</div>'
+    +'<div class="ph">Area '+a.id+' of '+AREAS.length+' &middot; '+(a.group?escA(a.group):"Unassigned")+'</div>'
+    +(ws?'<div class="ps"><b>Worksheet:</b> write <b>W</b> wants to come, <b>T</b> thinking, <b>N</b> not home or <b>X</b> do not visit in the box beside each house.</div>':'')+'<div class="ps">&asymp;'+areaHomeCount(a)+' homes &middot; '+areaMarked(a)+' marked &middot; printed '+dateStr+'</div>'
     +(streets?'<div class="ps">Streets: '+escA(streets)+'</div>':'')
     +'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+w.toFixed(0)+' '+hh.toFixed(0)+'">'+sv+'</svg>'
-    +'<div class="plg"><b>W</b> wants to come &middot; <b>T</b> thinking it over &middot; <b>N</b> not home &middot; <b>X</b> do not visit &middot; <b>C</b> commercial building &middot; plain box = not visited yet</div>'
+    +(ws?'':'<div class="plg"><b>W</b> wants to come &middot; <b>T</b> thinking it over &middot; <b>N</b> not home &middot; <b>X</b> do not visit &middot; <b>C</b> commercial building &middot; plain box = not visited yet</div>')
     +(bd?'<div class="ps">'+escA(bd)+'</div>':'')
     +'<div class="ps">Parking spots on this map: '+np+'</div>'
     +'<div class="pft">Bus visitation map &middot; area '+a.id+' &middot; '+dateStr+'</div>'
     +'</body></html>';
 }
 
-/* ---- quick-key entry: key paper results back in, street by street ---- */
-let keyAreaId=null, keyOpenStreet=null, keyCache=null;
+/* ---- key in paper results on the map (v19) ---- */
+let keyAreaId=null, keyMode=false, keyDate=null;
+function lastSaturdayISO(){
+  const d=new Date(); const day=d.getDay();
+  d.setDate(d.getDate()-((day-6+7)%7));
+  return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+}
 function adminKeyHtml(){
   let h='<div class="ahead" style="margin-top:0">Key in paper results</div>';
-  h+='<div style="font-size:11px;color:#64748b;margin-bottom:8px">Type-up visit results from the printed map. Tap a street, then tap a letter next to each house: <b>W</b> wants to come &middot; <b>T</b> thinking &middot; <b>N</b> not home &middot; <b>X</b> do not visit. Tapping the same letter again clears it.</div>';
+  h+='<div style="font-size:11px;color:#64748b;margin-bottom:8px">Type up a printed worksheet on the map: pick the visit date and the area, tap Start keying, then tap each house on the map and pick the outcome. Tapping the same outcome again clears it.</div>';
   if(!AREAS.length){ h+='<div style="font-size:12px;color:#64748b">Circle an area on the map first.</div>'; return h; }
-  h+='<div style="display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 8px">'+AREAS.map(function(a){
+  const dv=keyDate||lastSaturdayISO();
+  h+='<div style="display:flex;align-items:center;gap:8px;margin:2px 0 8px;flex-wrap:wrap"><span style="font-size:12px;color:#334155;font-weight:600">Visit date:</span><input type="date" value="'+dv+'" onchange="keySetDate(this.value)" style="padding:5px 8px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px"><span style="font-size:11px;color:#94a3b8">defaults to last Saturday</span></div>';
+  h+='<div style="display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 8px;align-items:center">'+AREAS.map(function(a){
     const on=keyAreaId===a.id;
     return '<button class="cbtn" style="padding:5px 12px;font-size:13px'+(on?';border-color:#47779f;background:#47779f;color:#fff':'')+'" onclick="keyPickArea('+a.id+')">Area '+a.id+(a.group?' &middot; '+escA(a.group):'')+'</button>';
-  }).join("")+'</div>';
-  if(!keyAreaId){ h+='<div style="font-size:12px;color:#64748b">Pick an area.</div>'; return h; }
-  h+=keyStreetsHtml();
-  return h;
-}
-function keyPickArea(id){ keyAreaId=id; keyOpenStreet=null; keyCache=null; rerenderPanel(); }
-function keyHouses(a){
-  if(keyCache&&keyCache.id===a.id) return keyCache.list;
-  const groups={};
-  for(let i=0;i<HOUSEPTS.length;i++){
-    if(!pip(HOUSEPTS[i][0],HOUSEPTS[i][1],a.pts)) continue;
-    const sn=nearestStreetName(HOUSEPTS[i][0],HOUSEPTS[i][1],60)||"Other streets";
-    (groups[sn]=groups[sn]||[]).push(i);
-  }
-  const out=Object.keys(groups).sort().map(function(sn){
-    const arr=groups[sn].slice().sort(function(x,y){
-      return (parseInt(HNUM[x]||"999999",10)-parseInt(HNUM[y]||"999999",10))||x-y;
-    });
-    return {name:sn, houses:arr};
-  });
-  keyCache={id:a.id, list:out}; return out;
-}
-function keyStreetsHtml(){
-  const a=AREAS.find(function(x){return x.id===keyAreaId;}); if(!a) return "";
-  const sts=keyHouses(a); let h='';
-  sts.forEach(function(st,si){
-    const marked=st.houses.filter(function(i){return isHandled(i);}).length;
-    const open=keyOpenStreet===si;
-    const allC=marked===st.houses.length;
-    h+='<div style="border:1px solid #cbd5e1;border-radius:10px;margin:4px 0;overflow:hidden">';
-    h+='<button style="all:unset;display:flex;justify-content:space-between;align-items:center;width:100%;box-sizing:border-box;padding:9px 12px;cursor:pointer;font-weight:700;font-size:14px;color:#0f172a" onclick="keyToggle('+si+')"><span>'+escA(st.name)+'</span><span style="font-weight:600;font-size:12px;color:'+(allC?'#16a34a':'#64748b')+'">'+marked+'/'+st.houses.length+'</span></button>';
-    if(open) h+='<div style="border-top:1px solid #e2e8f0">'+st.houses.map(function(i){return keyRowHtml(i);}).join("")+'</div>';
-    h+='</div>';
-  });
-  return h;
-}
-function keyToggle(si){
-  keyOpenStreet=(keyOpenStreet===si)?null:si;
-  if(keyOpenStreet!==null){
-    const a=AREAS.find(function(x){return x.id===keyAreaId;});
-    if(a){ const st=keyHouses(a)[si]; if(st) keyFillNumbers(st.houses.filter(function(i){return !HNUM[i];}).slice(0,12),0); }
-  }
-  rerenderPanel();
-}
-function keyFillNumbers(list,k){
-  if(k>=list.length||!navigator.onLine) return;
-  const i=list[k];
-  if(!HNUM[i]) lookupHouseNum(i);
-  setTimeout(function(){ keyFillNumbers(list,k+1); },1400);
-}
-function keyRowHtml(i){
-  const m=MARKS[i]||{};
-  const num=HNUM[i]?escA(HNUM[i]):"&mdash;";
-  const btns=[["wants_to_come","W"],["thinking","T"],["not_home","N"],["dnv","X"]].map(function(p){
-    const on=m.st===p[0];
-    return '<button style="width:30px;height:30px;border-radius:8px;border:1.5px solid '+(on?MARK_STYLE[p[0]].c:'#94a3b8')+';background:'+(on?MARK_STYLE[p[0]].c:'#fff')+';color:'+(on?'#fff':'#334155')+';font-weight:800;font-size:13px;cursor:pointer" onclick="keySet('+i+',\''+p[0]+'\')">'+p[1]+'</button>';
   }).join("");
-  return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 12px;border-bottom:1px solid #f1f5f9"><span style="font-size:14px;color:#0f172a">'+num+'</span><span style="display:flex;gap:4px">'+btns+'</span></div>';
+  h+='<span style="display:inline-flex;align-items:center;gap:4px"><input type="number" min="1" id="keyNumIn" placeholder="Area #" style="width:80px;padding:5px 8px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px" onkeydown="if(event.keyCode==13)keyNumGo()"><button class="cbtn" style="padding:5px 12px;font-size:13px" onclick="keyNumGo()">Go</button></span></div>';
+  if(!keyAreaId){ h+='<div style="font-size:12px;color:#64748b">Pick an area by tapping it or typing its number.</div>'; return h; }
+  const a=AREAS.find(function(x){return x.id===keyAreaId;}); if(!a) return h;
+  h+='<div style="border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;margin:4px 0 10px">';
+  h+='<div style="font-weight:700;font-size:14px;color:#0f172a">Area '+a.id+' of '+AREAS.length+(a.group?' &middot; '+escA(a.group):'')+'</div>';
+  h+='<div style="font-size:12px;color:#64748b;margin:2px 0 8px">'+areaHomeCount(a)+' homes &middot; '+areaMarked(a)+' already marked &middot; keying for '+fmtDate(dv)+'</div>';
+  h+='<button class="pbtn" onclick="keyStart()">Start keying on the map</button></div>';
+  return h;
 }
-function keySet(i,st){
-  if(MARKS[i]&&MARKS[i].st===st){ MARKS[i].st=null; }
-  else {
-    if(!MARKS[i]) MARKS[i]={};
-    MARKS[i].st=st;
-    if(!MARKS[i].log) MARKS[i].log=[];
-    const last=MARKS[i].log[MARKS[i].log.length-1];
-    if(!(last&&last.o===st&&last.d===todayISO())) MARKS[i].log.push({d:todayISO(),o:st});
+function keyPickArea(id){ keyAreaId=id; rerenderPanel(); }
+function keySetDate(v){ if(v) keyDate=v; rerenderPanel(); }
+function keyNumGo(){
+  const el=document.getElementById("keyNumIn"); if(!el) return;
+  const n=parseInt(el.value,10);
+  const a=AREAS.find(function(x){return x.id===n;});
+  if(!a){ el.value=""; el.placeholder="No area "+n; return; }
+  keyPickArea(n);
+}
+function keyStart(){
+  const a=AREAS.find(function(x){return x.id===keyAreaId;}); if(!a) return;
+  keyMode=true;
+  if(!keyDate) keyDate=lastSaturdayISO();
+  keyBarShow(a);
+  showScreen("map");
+  map.fitBounds(L.latLngBounds(a.pts.map(function(p){return [p[0],p[1]];})).pad(0.3));
+}
+function keyDone(){
+  keyMode=false;
+  keyBarHide();
+  map.closePopup();
+  admTab="keyin"; showScreen("admin");
+}
+function keyBarShow(a){
+  let bar=document.getElementById("keyBar");
+  if(!bar){
+    bar=document.createElement("div"); bar.id="keyBar";
+    bar.style.cssText="position:fixed;top:0;left:0;right:0;z-index:1400;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;background:#47779f;color:#fff;font-size:14px;font-weight:700;box-shadow:0 2px 8px rgba(0,0,0,.3)";
+    document.body.appendChild(bar);
   }
-  renderMarks(); refreshZones(); updateProgress(); updateCounts(); saveState(); rerenderPanel();
+  bar.innerHTML='<span>Keying Area '+a.id+' &middot; '+fmtDate(keyDate||lastSaturdayISO())+' &middot; tap houses on the map</span><button onclick="keyDone()" style="all:unset;cursor:pointer;background:#fff;color:#47779f;font-weight:800;font-size:13px;padding:6px 14px;border-radius:8px">Done</button>';
 }
+function keyBarHide(){ const bar=document.getElementById("keyBar"); if(bar&&bar.parentNode) bar.parentNode.removeChild(bar); }
 
 /* ---- backup: one file with everything on this phone ---- */
 function backupObj(){
@@ -971,7 +958,7 @@ function backupObj(){
     marks:MARKS, hnum:HNUM, hzip:HZIP,
     zones:zones.map(function(z){return {f:!!z.forceDone};}),
     pray:PRAYERS.map(function(p){return {n:p.n,d:!!p._done};}),
-    areas:AREAS, groups:GROUPS, admin:adminMode, showAll:showAllDots
+    areas:AREAS, anum:areaCounter, groups:GROUPS, admin:adminMode, showAll:showAllDots
   };
 }
 function backupDownload(){
@@ -1005,11 +992,10 @@ function applyBackup(d){
     if(d.pray) d.pray.forEach(function(pp,i){ if(PRAYERS[i]){ PRAYERS[i].n=pp.n; PRAYERS[i]._done=pp.d; } });
     if(d.groups&&d.groups.length) GROUPS=d.groups;
     if(d.areas) AREAS=d.areas;
-    AREAS.forEach(function(a,idx){ a.id=idx+1; });
-    areaCounter=AREAS.length+1;
+    let mx=AREAS.reduce(function(m,a){return Math.max(m,a.id||0);},0); if(d.anum) mx=Math.max(mx,d.anum); AREAS.forEach(function(a){ if(!a.id) a.id=++mx; }); areaCounter=mx;
     if(d.admin!==undefined) adminMode=!!d.admin;
     if(d.showAll!==undefined) showAllDots=!!d.showAll;
-    keyAreaId=null; keyOpenStreet=null; keyCache=null;
+    keyAreaId=null; keyMode=false; keyDate=null;
     saveState(); renderMarks(); refreshAreas(); refreshStreetLines(); refreshZones(); updateCounts(); updateProgress(); rerenderPanel();
     const nm=Object.keys(MARKS).filter(function(k){return MARKS[k]&&isHandled(+k);}).length;
     alert("Backup restored: "+AREAS.length+" areas, "+nm+" marked homes.");
@@ -1032,7 +1018,7 @@ function saveState(){
         marks:MARKS, hnum:HNUM, hzip:HZIP,
         zones:zones.map(function(z){return {f:!!z.forceDone};}),
         pray:PRAYERS.map(function(p){return {n:p.n,d:!!p._done};}),
-        areas:AREAS, groups:GROUPS, admin:adminMode, showAll:showAllDots
+        areas:AREAS, anum:areaCounter, groups:GROUPS, admin:adminMode, showAll:showAllDots
       }));
     }catch(e){}
   },300);
@@ -1052,8 +1038,7 @@ function loadState(){
     if(d.pray) d.pray.forEach(function(pp,i){ if(PRAYERS[i]){ PRAYERS[i].n=pp.n; PRAYERS[i]._done=pp.d; } });
     if(d.groups&&d.groups.length) GROUPS=d.groups;
     if(d.areas) AREAS=d.areas;
-    AREAS.forEach(function(a,idx){ a.id=idx+1; });
-    areaCounter=AREAS.length+1;
+    let mx=AREAS.reduce(function(m,a){return Math.max(m,a.id||0);},0); if(d.anum) mx=Math.max(mx,d.anum); AREAS.forEach(function(a){ if(!a.id) a.id=++mx; }); areaCounter=mx;
     if(d.admin!==undefined) adminMode=!!d.admin;
     if(d.showAll!==undefined) showAllDots=!!d.showAll;
     return true;
@@ -1107,7 +1092,7 @@ function areaPopup(a){
   if(WORKER_DEMO)h+='<div style="font-size:11px;color:#64748b">To mark a home, tap the home itself on the map, marked or not. Marked homes show a colored dot.</div>';
   else{
   h+='<div class="pbtns">'+GROUPS.map(function(g,gi){ const on=a.group===g.name; return '<button class="pbtn"'+(on?' style="border-color:'+groupColor(gi)+';background:'+groupColor(gi)+';color:#fff"':' style="border-color:'+groupColor(gi)+';color:'+groupColor(gi)+'"')+' onclick="assignArea('+a.id+','+gi+')">'+g.name+'</button>'; }).join("")+'</div>';
-  h+='<button class="pbtn" onclick="printArea('+a.id+')">Print this area</button>';
+  h+='<button class="pbtn" onclick="printArea('+a.id+')">Print compact page</button>'; h+='<button class="pbtn" onclick="printArea('+a.id+',1)">Print worksheet</button>';
   h+='<button class="pbtn" onclick="toggleAreaDone('+a.id+')">'+(a.done?'Done &check; tap to undo':'Mark done')+'</button>';
   h+='<button class="pbtn" onclick="removeArea('+a.id+')">Remove area</button>';
   }
@@ -1239,6 +1224,7 @@ function markPopupHtml(i){
   const num=HNUM[i]||"";
   if(num&&street){ h='<h4>House</h4><div style="font-size:13px;color:#0f172a;line-height:1.35;margin:2px 0 4px">'+num+' '+street+'<br>Oklahoma City, OK'+(HZIP[i]?' '+HZIP[i]:'')+'<br>United States</div>'; }
   else h='<h4>House'+(num?' '+num:'')+(street?' &middot; '+street:'')+'</h4>';
+  if(keyMode) h+='<div style="font-size:11px;font-weight:800;color:#47779f;margin:2px 0">Keying for '+fmtDate(keyDate||lastSaturdayISO())+'</div>';
   h+='<div style="font-size:11px;color:#64748b">What happened on this visit? Only commercial buildings stay out of the count.</div>';
   h+='<div style="margin:4px 0"><input id="hnumIn" style="width:130px;padding:4px 6px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px" placeholder="add house #" value="'+num+'" onchange="setHnum('+i+',this.value)"></div>';
   h+='<div class="pbtns">'+Object.keys(MARK_STYLE).map(function(st){
@@ -1257,7 +1243,7 @@ function markPopupHtml(i){
   if(m&&m.log&&m.log.length){
     const shown=m.log.slice(-3).reverse();
     h+='<div style="font-size:11px;color:#64748b;margin:8px 0 2px">Visit history</div>';
-    h+=shown.map(function(e){ return '<div style="font-size:12px;color:#334155">'+fmtDate(e.d)+' &middot; '+(MARK_STYLE[e.o]?MARK_STYLE[e.o].label:e.o)+'</div>'; }).join("");
+    h+=shown.map(function(e){ return '<div style="font-size:12px;color:#334155">'+fmtDate(e.d)+' &middot; '+(e.k?'keyed in &middot; ':'')+(MARK_STYLE[e.o]?MARK_STYLE[e.o].label:e.o)+'</div>'; }).join("");
     if(m.log.length>3) h+='<div style="font-size:11px;color:#94a3b8">+'+(m.log.length-3)+' earlier</div>';
   }
   if(m&&m.note) h+='<div class="note">'+m.note+'</div>';
@@ -1300,12 +1286,13 @@ function maybeMarkHouse(latlng){
   setTool(null);
 }
 function setMark(i,st){
+  const ed=(keyMode&&keyDate)?keyDate:todayISO();
   if(st){
     if(!MARKS[i]) MARKS[i]={};
     MARKS[i].st=st;
     if(!MARKS[i].log) MARKS[i].log=[];
     const last=MARKS[i].log[MARKS[i].log.length-1];
-    if(!(last&&last.o===st&&last.d===todayISO())) MARKS[i].log.push({d:todayISO(),o:st});
+    if(!(last&&last.o===st&&last.d===ed)) MARKS[i].log.push({d:ed,o:st,k:keyMode?1:undefined});
   } else { if(MARKS[i]) MARKS[i].st=null; }
   renderMarks(); refreshZones(); updateProgress(); updateCounts(); saveState();
   openMarkPopup(i);
@@ -1436,13 +1423,13 @@ function timelineHtml(){
   const items=[];
   Object.keys(MARKS).forEach(function(k){
     const m=MARKS[k]; if(!m||!m.log||!m.log.length) return; const i=+k;
-    m.log.forEach(function(e){ if(!e||!e.o) return; if(!tlAll&&!e.d) return; if(!tlAll&&e.d<cut) return; if(tlFilter!=="all"&&e.o!==tlFilter) return; items.push({d:e.d,o:e.o,i:i}); });
+    m.log.forEach(function(e){ if(!e||!e.o) return; if(!tlAll&&!e.d) return; if(!tlAll&&e.d<cut) return; if(tlFilter!=="all"&&e.o!==tlFilter) return; items.push({d:e.d,o:e.o,i:i,k:e.k}); });
   });
   if(!items.length) return '<div style="font-size:12px;color:#64748b">No visits recorded this week yet. Every mark saves with its date automatically.</div>';
   items.sort(function(a,b){ const A=a.d||"0000",B=b.d||"0000"; return A<B?1:(A>B?-1:0); });
   return items.map(function(e){
     const nm=(e.o==="wants_to_come"&&MARKS[e.i].sg&&MARKS[e.i].sg.n)?" &middot; "+escA(MARKS[e.i].sg.n):"";
-    return '<div class="arow"><span>'+fmtDate(e.d)+'</span><span>'+(MARK_STYLE[e.o]?MARK_STYLE[e.o].label:e.o)+'</span></div>'
+    return '<div class="arow"><span>'+fmtDate(e.d)+'</span><span>'+(e.k?'keyed in &middot; ':'')+(MARK_STYLE[e.o]?MARK_STYLE[e.o].label:e.o)+'</span></div>'
       +'<div style="font-size:11px;color:#64748b">'+houseAddr(e.i)+nm+'</div>';
   }).join("");
 }
