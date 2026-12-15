@@ -572,7 +572,19 @@ function initMap(){
   if(!WORKER_DEMO)edge(35.4850,-97.5148,"I-235 / US-77 &middot; east edge");
   if(!WORKER_DEMO)edge(35.4576,-97.5410,"I-40 / W Reno Ave &middot; south edge");
   if(!WORKER_DEMO)edge(35.4830,-97.5790,"I-44 &middot; west edge");
-  map.on("click",e=>{ if(tool==="circle") addCirclePoint(e.latlng); else if(tool==="mark") maybeMarkHouse(e.latlng); });
+  map.on("click",e=>{ if(tool==="circle") addCirclePoint(e.latlng); else if(tool==="mark") maybeMarkHouse(e.latlng); else if(WORKER_DEMO) workerTapMark(e); });
+  if(WORKER_DEMO){try{
+    let _wTouchAt=0,_wTouchHadPopup=false;
+    const wTouch=()=>{ _wTouchAt=Date.now(); _wTouchHadPopup=!!map._popup; };
+    map.on("mousedown",wTouch); map.on("touchstart",wTouch);
+    window.workerTapMark=function(e){
+      const t=e.originalEvent&&e.originalEvent.target;
+      if(t&&t.closest&&t.closest(".leaflet-marker-icon,.leaflet-popup,.leaflet-control"))return;
+      if(Date.now()-_wTouchAt<700&&_wTouchHadPopup)return;
+      const h=nearestHouse(e.latlng.lat,e.latlng.lng,30);
+      if(h)openMarkPopup(h.i);
+    };
+  }catch(e){}}
   updateCounts();
   refreshStreetLines();
   renderMarks();
@@ -834,7 +846,7 @@ function areaPopup(a){
   let h='<h4>Area '+a.id+' &middot; &asymp;'+areaHomeCount(a)+' homes &middot; '+areaMarked(a)+' marked'+(a.done?' &middot; done':'')+'</h4>';
   h+='<div style="font-size:12px;color:#475569">'+areaBreakdown(a)+'</div>';
   h+='<div style="font-size:12px;color:#475569">'+(a.streets||[]).join(", ")+'</div>';
-  if(WORKER_DEMO)h+='<div style="font-size:11px;color:#64748b">To mark a home, tap one of the dots inside this area.</div>';
+  if(WORKER_DEMO)h+='<div style="font-size:11px;color:#64748b">To mark a home, tap the home itself on the map, marked or not. Marked homes show a colored dot.</div>';
   else{
   h+='<div class="pbtns">'+GROUPS.map(function(g,gi){ const on=a.group===g.name; return '<button class="pbtn"'+(on?' style="border-color:'+groupColor(gi)+';background:'+groupColor(gi)+';color:#fff"':' style="border-color:'+groupColor(gi)+';color:'+groupColor(gi)+'"')+' onclick="assignArea('+a.id+','+gi+')">'+g.name+'</button>'; }).join("")+'</div>';
   h+='<button class="pbtn" onclick="toggleAreaDone('+a.id+')">'+(a.done?'Done &check; tap to undo':'Mark done')+'</button>';
@@ -1270,7 +1282,7 @@ function showTips(){
   if(!ov){ ov=document.createElement("div"); ov.id="tipsOv"; ov.style.cssText="position:fixed;inset:0;z-index:6000;background:rgba(15,23,42,.55);display:flex;align-items:flex-end;justify-content:center;padding:14px"; document.body.appendChild(ov); }
   ov.innerHTML='<div style="background:#fff;border-radius:14px;max-width:560px;width:100%;max-height:78%;overflow:auto;padding:16px;font-size:13px;color:#0f172a;line-height:1.5">'+
     '<div style="font-weight:800;font-size:16px;color:#47779f;margin-bottom:6px">Quick tips</div>'+
-    '<div style="margin:5px 0"><b>Mark a house:</b> tap any house dot on the map, then pick the outcome.</div>'+
+    (WORKER_DEMO?'<div style="margin:5px 0"><b>Mark a house:</b> tap a home on the map, marked or not, then pick the outcome.</div>':'<div style="margin:5px 0"><b>Mark a house:</b> tap any house dot on the map, then pick the outcome.</div>')+
     (WORKER_DEMO?'<div style="margin:5px 0"><b>Find your area:</b> tap an area label on the map to see its homes and progress.</div>':'<div style="margin:5px 0"><b>Circle an area:</b> tap the button, then tap two opposite corners. The rectangle saves itself. Odd-shaped area? Undo right after and tap each corner.</div>')+
     (WORKER_DEMO?'<div style="margin:5px 0"><b>Your areas:</b> the colored outlines are your group\'s areas. Tap an area label to see its homes and progress.</div>'
     :'<div style="margin:5px 0"><b>Workers:</b> the Workers tab shows only your group\'s areas. Workers leave Admin mode off.</div>'+
