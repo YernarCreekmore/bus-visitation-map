@@ -167,7 +167,16 @@ function styleFor(z){
   if(z.forceDone) return {color:"#15803d",fillColor:"#16a34a",fillOpacity:.55,weight:2.5};
   return STATUS_STYLE[status(z)];
 }
+function groupHouses(){
+  let done=0,tot=0,n=0;
+  AREAS.forEach(function(a){ if(a.group){ n++; tot+=areaHomeCount(a); done+=areaMarked(a); } });
+  return {done:done,tot:tot,n:n};
+}
 function countsText(){
+  if(typeof WORKER_DEMO!=="undefined"&&WORKER_DEMO){
+    const g=groupHouses();
+    return "Your areas &middot; "+g.done+"/"+g.tot+" homes marked ("+Math.round(100*g.done/Math.max(1,g.tot))+"%)";
+  }
   const t=zoneTotals();
   return zoneDoneCount()+" of "+t.zones+" zones green &middot; "+t.done+"/"+t.tot+" houses marked ("+Math.round(100*t.done/Math.max(1,t.tot))+"%)";
 }
@@ -521,10 +530,14 @@ function prospectStats(){
   return {reached,prayed,visited,done,total:PROSPECTS.length};
 }
 function updateProgress(){
-  const t=zoneTotals();
+  const wd=(typeof WORKER_DEMO!=="undefined"&&WORKER_DEMO);
+  let t;
+  if(wd){ const g=groupHouses(); t={done:g.done,tot:g.tot}; } else t=zoneTotals();
   let reached=0,prayed=0,visited=0;
   let c=0,t2=0,nh=0,dnv=0;
-  Object.keys(MARKS).forEach(function(k){ const st=MARKS[k]&&MARKS[k].st; if(st==="wants_to_come")c++; else if(st==="thinking")t2++; else if(st==="not_home")nh++; else if(st==="dnv")dnv++; });
+  Object.keys(MARKS).forEach(function(k){ const i=+k; const st=MARKS[k]&&MARKS[k].st;
+    if(wd&&HOUSEPTS[i]){ let inside=false; for(let ai=0;ai<AREAS.length;ai++){ const a=AREAS[ai]; if(a.group&&pip(HOUSEPTS[i][0],HOUSEPTS[i][1],a.pts)){ inside=true; break; } } if(!inside) return; }
+    if(st==="wants_to_come")c++; else if(st==="thinking")t2++; else if(st==="not_home")nh++; else if(st==="dnv")dnv++; });
   const el=document.getElementById("progress");
   if(el) el.innerHTML=Math.round(100*t.done/Math.max(1,t.tot))+"% of houses marked &nbsp;<span class='sub'>Wants to come: "+c+" | Thinking: "+t2+" | Not home: "+nh+" | DNV: "+dnv+"</span>";
 }
@@ -746,7 +759,7 @@ function saveState(){
   if(saveTimer) clearTimeout(saveTimer);
   saveTimer=setTimeout(function(){
     try{
-      localStorage.setItem(SAVE_KEY,JSON.stringify({
+      localStorage.setItem((typeof WORKER_DEMO!=="undefined"&&WORKER_DEMO)?"brm_state_worker":SAVE_KEY,JSON.stringify({
         marks:MARKS, hnum:HNUM, hzip:HZIP,
         zones:zones.map(function(z){return {f:!!z.forceDone};}),
         pray:PRAYERS.map(function(p){return {n:p.n,d:!!p._done};}),
@@ -758,6 +771,7 @@ function saveState(){
 function loadState(){
   try{
     let raw=localStorage.getItem(SAVE_KEY);
+    if(typeof WORKER_DEMO!=="undefined"&&WORKER_DEMO){ const wr=localStorage.getItem("brm_state_worker"); if(wr) raw=wr; }
     if(!raw) raw=localStorage.getItem("brm_state_v10");
     if(!raw) return false;
     const d=JSON.parse(raw);
@@ -779,6 +793,28 @@ function loadState(){
 let AREAS=[], GROUPS=[], areaCounter=0, areaLayer=null;
 const GROUP_COLORS=["#47779f","#9333ea","#ea580c","#059669","#0e7490","#b45309"];
 function seedGroups(){ GROUPS=[{name:"Group A",members:["Marcus","Danielle"]},{name:"Group B",members:["Trey"]},{name:"Group C",members:[]}]; }
+function seedDemoAreas(){
+  const lat0=35.456,lat1=35.509,lng0=-97.580,lng1=-97.514,dl=0.004,dg=0.008;
+  const cells=[];
+  for(let la=lat0;la<lat1-dl/2;la+=dl) for(let lg=lng0;lg<lng1-dg/2;lg+=dg){
+    const poly=[[la,lg],[la,lg+dg],[la+dl,lg+dg],[la+dl,lg]]; let n=0;
+    HOUSEPTS.forEach(function(h){ if(pip(h[0],h[1],poly)) n++; });
+    if(n>10) cells.push({n:n,poly:poly});
+  }
+  cells.sort(function(a,b){return b.n-a.n;});
+  const picked=[];
+  for(let ci=0;ci<cells.length&&picked.length<2;ci++){
+    const c=cells[ci];
+    const near=picked.some(function(p){ return Math.abs(p.poly[0][0]-c.poly[0][0])<dl*1.5&&Math.abs(p.poly[0][1]-c.poly[0][1])<dg*1.5; });
+    if(!near) picked.push(c);
+  }
+  picked.forEach(function(c){
+    const cent=areaCentroid(c.poly);
+    const st=nearestStreetName(cent[0],cent[1],400);
+    const pk=GIS.P.map(function(p){ return {d:hav(cent,[p[1],p[0]]),ll:[p[1],p[0]],name:p[2]}; }).filter(function(p){return p.d<320;}).sort(function(a,b){return a.d-b.d;}).slice(0,3).map(function(p){ return {lat:p.ll[0],lng:p.ll[1],d:p.d,name:p.name}; });
+    AREAS.push({id:++areaCounter,pts:c.poly,houses:c.n,parking:pk,streets:st?[st]:[],group:"Group A",done:false});
+  });
+}
 function groupColor(gi){ return GROUP_COLORS[gi%GROUP_COLORS.length]; }
 function areaCentroid(pts){ return [pts.reduce(function(s,p){return s+p[0];},0)/pts.length, pts.reduce(function(s,p){return s+p[1];},0)/pts.length]; }
 function refreshAreas(){
@@ -896,7 +932,16 @@ function zoneTotals(){
   zones.forEach(function(z){ (ZONE_HOUSES[z.id]||[]).forEach(function(i){ if(isWorkable(i)){ tot++; if(isHandled(i)) done++; } }); });
   return {done:done,tot:tot,zones:zones.length};
 }
+function groupHouses(){
+  let done=0,tot=0,n=0;
+  AREAS.forEach(function(a){ if(a.group){ n++; tot+=areaHomeCount(a); done+=areaMarked(a); } });
+  return {done:done,tot:tot,n:n};
+}
 function countsText(){
+  if(typeof WORKER_DEMO!=="undefined"&&WORKER_DEMO){
+    const g=groupHouses();
+    return "Your areas &middot; "+g.done+"/"+g.tot+" homes marked ("+Math.round(100*g.done/Math.max(1,g.tot))+"%)";
+  }
   const t=zoneTotals();
   return zoneDoneCount()+" of "+t.zones+" zones green &middot; "+t.done+"/"+t.tot+" houses marked ("+Math.round(100*t.done/Math.max(1,t.tot))+"%)";
 }
@@ -1227,8 +1272,9 @@ function showTips(){
     '<div style="font-weight:800;font-size:16px;color:#47779f;margin-bottom:6px">Quick tips</div>'+
     '<div style="margin:5px 0"><b>Mark a house:</b> tap any house dot on the map, then pick the outcome.</div>'+
     (WORKER_DEMO?'<div style="margin:5px 0"><b>Find your area:</b> tap an area label on the map to see its homes and progress.</div>':'<div style="margin:5px 0"><b>Circle an area:</b> tap the button, then tap two opposite corners. The rectangle saves itself. Odd-shaped area? Undo right after and tap each corner.</div>')+
-    '<div style="margin:5px 0"><b>Workers:</b> the Workers tab shows only your group\'s areas. Workers leave Admin mode off.</div>'+
-    '<div style="margin:5px 0"><b>Admin tab:</b> groups, the zone tracker, the wants-to-come list, and a backup of your data.</div>'+
+    (WORKER_DEMO?'<div style="margin:5px 0"><b>Your areas:</b> the colored outlines are your group\'s areas. Tap an area label to see its homes and progress.</div>'
+    :'<div style="margin:5px 0"><b>Workers:</b> the Workers tab shows only your group\'s areas. Workers leave Admin mode off.</div>'+
+    '<div style="margin:5px 0"><b>Admin tab:</b> groups, the zone tracker, the wants-to-come list, and a backup of your data.</div>')+
     '<div style="margin:5px 0"><b>Saves itself:</b> everything you change is stored on this phone automatically.</div>'+
     '<div style="margin-top:10px"><button class="cbtn dark" onclick="tipsDone()">Got it, let\'s go</button></div></div>';
 }
@@ -1249,7 +1295,8 @@ if(WORKER_DEMO){
 }
 buildZones();
 buildHousePts();
-if(!loadState()){ sample(); seedGroups(); }
+const stateWasLoaded=loadState();
+if(!stateWasLoaded){ sample(); seedGroups(); if(WORKER_DEMO) seedDemoAreas(); }
 buildZoneHouses();
 renderChips(); initMap(); try{ if(!localStorage.getItem("brm_seen_tips_v1")) showTips(); }catch(e){}
 </script>
