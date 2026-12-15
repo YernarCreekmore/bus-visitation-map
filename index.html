@@ -33,6 +33,14 @@
   .edgeLabel{font-size:10px;font-weight:600;color:#fff;background:rgba(71,119,159,.9);padding:2px 6px;border-radius:6px;white-space:nowrap}
   .leaflet-popup-content{font-size:13px;line-height:1.45;margin:10px 14px}
   .leaflet-popup-content h4{margin:0 0 4px;font-size:14px}
+  /* popup is click-through so workers can tap the next house right beside it; buttons stay tappable */
+  .leaflet-popup{pointer-events:none}
+  .leaflet-popup .leaflet-popup-close-button,
+  .leaflet-popup button,
+  .leaflet-popup input,
+  .leaflet-popup select,
+  .leaflet-popup textarea,
+  .leaflet-popup a{pointer-events:auto}
   .srow{display:flex;align-items:center;justify-content:space-between;gap:6px;border-bottom:1px solid #e2e8f0;padding:4px 0}
   .sname{display:flex;align-items:center;gap:5px;flex:1;font-size:12px}
   .sbtns{display:flex;gap:3px}
@@ -356,10 +364,11 @@ function renderChips(){
     const st=active&&color?' style="border-color:'+color+';background:'+color+';color:#fff"':'';
     return '<button class="chip'+(active?' active':'')+'"'+st+' onclick="chipClick(\''+label+'\')">'+label+'</button>';
   };
-  el.innerHTML=btn("Circle an area",tool==="circle");
+  el.innerHTML=btn("Circle an area",tool==="circle")+(WORKER_DEMO?"":btn("Show all dots",showAllDots));
 }
 function chipClick(label){
   if(label==="Circle an area") setTool("circle");
+  else if(label==="Show all dots"){ showAllDots=!showAllDots; renderChips(); renderMarks(); saveState(); }
   }
 function onZoneClick(id,ll){
 }
@@ -410,13 +419,13 @@ function workersHtml(){
 let admTab="visits";
 function admChipsHtml(){
   const wc=wantsCounts();
-  const defs=[["visits","Visits",wc.all],["groups","Groups",GROUPS.length],["zones","Zones",zoneDoneCount()+" / "+zones.length]];
+  const defs=[["visits","Visits",wc.all],["groups","Groups",GROUPS.length],["zones","Zones",zoneDoneCount()+" / "+zones.length],["keyin","Key in",""],["backup","Backup",""]];
   return defs.map(function(d){ const on=admTab===d[0]; return '<button class="cbtn" style="padding:5px 12px;font-size:13px'+(on?';border-color:#47779f;background:#47779f;color:#fff':'')+'" onclick="admSet(\''+d[0]+'\')">'+d[1]+' ('+d[2]+')</button>'; }).join("");
 }
 function admSet(t){ admTab=t; rerenderPanel(); }
 function adminHtml(){
   return '<div id="admChips" style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px">'+admChipsHtml()+'</div>'
-    +(admTab==="visits"?adminVisitsHtml():admTab==="groups"?adminGroupsHtml():adminZonesHtml());
+    +(admTab==="visits"?adminVisitsHtml():admTab==="groups"?adminGroupsHtml():admTab==="keyin"?adminKeyHtml():admTab==="backup"?adminBackupHtml():adminZonesHtml());
 }
 function adminVisitsHtml(){
   const wc=wantsCounts();
@@ -466,9 +475,6 @@ function adminZonesHtml(){
   h+='<div style="margin:2px 0 8px"><button class="cbtn" style="padding:3px 8px;font-size:11px" onclick="toggleAdminMode()">'+(adminMode?"Turn off":"Turn on")+'</button></div>';
   h+='<div style="font-size:11px;color:#64748b;margin-top:2px">Admin mode on: long-press (or right-click) a zone on the Map to mark it done, or undo that. Workers leave this off.</div>';
   h+='<div style="font-size:11px;color:#64748b;margin-top:8px">Everything you change saves on this phone automatically. Reset wipes it all.</div>';
-  h+='<div style="margin-top:12px;font-weight:700;font-size:13px;color:#47779f">Backup</div>';
-  h+='<div style="font-size:11px;color:#64748b;margin-top:2px">A copy of your marks, areas and groups, in case this phone is lost or replaced.</div>';
-  h+='<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="cbtn" onclick="backupShow()">Backup data</button><button class="cbtn" onclick="restoreShow()">Restore from backup</button></div>';
   return h;
 }
 
@@ -573,6 +579,7 @@ function initMap(){
   if(!WORKER_DEMO)edge(35.4576,-97.5410,"I-40 / W Reno Ave &middot; south edge");
   if(!WORKER_DEMO)edge(35.4830,-97.5790,"I-44 &middot; west edge");
   map.on("click",e=>{ if(tool==="circle") addCirclePoint(e.latlng); else if(tool==="mark") maybeMarkHouse(e.latlng); else if(WORKER_DEMO) workerTapMark(e); });
+  map.on("zoomend",function(){ if(dotsVisible()!==lastDotsState) renderMarks(); });
   if(WORKER_DEMO){try{
     let _wTouchAt=0,_wTouchHadPopup=false;
     const wTouch=()=>{ _wTouchAt=Date.now(); _wTouchHadPopup=!!map._popup; };
@@ -580,8 +587,9 @@ function initMap(){
     window.workerTapMark=function(e){
       const t=e.originalEvent&&e.originalEvent.target;
       if(t&&t.closest&&t.closest(".leaflet-marker-icon,.leaflet-popup,.leaflet-control"))return;
-      if(Date.now()-_wTouchAt<700&&_wTouchHadPopup)return;
-      const h=nearestHouse(e.latlng.lat,e.latlng.lng,30);
+      if(!dotsVisible())return;
+      const snap=(_wTouchHadPopup&&Date.now()-_wTouchAt<700)?15:30;
+      const h=nearestHouse(e.latlng.lat,e.latlng.lng,snap);
       if(h)openMarkPopup(h.i);
     };
   }catch(e){}}
@@ -767,6 +775,255 @@ function analyzeCircle(){
 /* ---- saved state (localStorage on this phone) ---- */
 const SAVE_KEY="brm_state_v11";
 let saveTimer=null, pinsData=[], lastAnalysis=null;
+
+/* ---- v18: zoom-gated dots, printable report, quick-key entry, backup file ---- */
+let showAllDots=false, lastDotsState=true;
+function dotsVisible(){ return showAllDots||map.getZoom()>=16; }
+
+/* ---- printable report: one black-and-white page per circled area ---- */
+function printArea(id){
+  const a=AREAS.find(function(x){return x.id===id;}); if(!a) return;
+  const html=buildPrintHtml(a);
+  let w=null;
+  try{ w=window.open("","_blank"); }catch(e){ w=null; }
+  if(w&&w.document){
+    w.document.open(); w.document.write(html); w.document.close();
+    setTimeout(function(){ try{ w.focus(); w.print(); }catch(e){} },500);
+  } else {
+    try{
+      const fr=document.createElement("iframe");
+      fr.setAttribute("style","position:fixed;right:0;bottom:0;width:0;height:0;border:0");
+      document.body.appendChild(fr);
+      const d=fr.contentDocument||fr.contentWindow.document;
+      d.open(); d.write(html); d.close();
+      setTimeout(function(){ try{ fr.contentWindow.focus(); fr.contentWindow.print(); }catch(e){} },500);
+      setTimeout(function(){ if(fr.parentNode) fr.parentNode.removeChild(fr); },120000);
+    }catch(e){ alert("Printing is not available right now."); }
+  }
+}
+function areaHousesIn(a){
+  const out=[];
+  for(let i=0;i<HOUSEPTS.length;i++){ if(pip(HOUSEPTS[i][0],HOUSEPTS[i][1],a.pts)) out.push(i); }
+  return out;
+}
+function buildPrintHtml(a){
+  const lats=a.pts.map(function(p){return p[0];}), lngs=a.pts.map(function(p){return p[1];});
+  const lat0=Math.min.apply(null,lats), lat1=Math.max.apply(null,lats);
+  const lng0=Math.min.apply(null,lngs), lng1=Math.max.apply(null,lngs);
+  const bLat0=lat0-(lat1-lat0)*0.05-0.0004, bLat1=lat1+(lat1-lat0)*0.05+0.0004;
+  const bLng0=lng0-(lng1-lng0)*0.05-0.0006, bLng1=lng1+(lng1-lng0)*0.05+0.0006;
+  const midLat=(bLat0+bLat1)/2;
+  const MY=110540, MX=111320*Math.cos(midLat*Math.PI/180);
+  const mw=Math.max(60,(bLng1-bLng0)*MX), mh=Math.max(60,(bLat1-bLat0)*MY);
+  const MAXW=680, MAXH=790;
+  let w=MAXW, hh=w*mh/mw; if(hh>MAXH){ hh=MAXH; w=hh*mw/mh; }
+  const sc=w/mw;
+  const px=function(lat,lng){ return [ (lng-bLng0)*MX*sc, hh-(lat-bLat0)*MY*sc ]; };
+  const inB=function(lat,lng){ return lat>=bLat0&&lat<=bLat1&&lng>=bLng0&&lng<=bLng1; };
+  let sv='';
+  (GIS.S||[]).forEach(function(st){
+    (st[1]||[]).forEach(function(ring){
+      let anyIn=false, len=0, prev=null; const ptsPx=[];
+      ring.forEach(function(q){
+        if(inB(q[1],q[0])) anyIn=true;
+        const p=px(q[1],q[0]);
+        if(prev) len+=Math.hypot(p[0]-prev[0],p[1]-prev[1]);
+        ptsPx.push(p); prev=p;
+      });
+      if(!anyIn||ptsPx.length<2) return;
+      const dstr=ptsPx.map(function(p,idx){ return (idx?"L":"M")+p[0].toFixed(1)+" "+p[1].toFixed(1); }).join(" ");
+      sv+='<path d="'+dstr+'" fill="none" stroke="#b6bec6" stroke-width="'+Math.max(2.5,9*sc).toFixed(1)+'" stroke-linecap="round" stroke-linejoin="round"/>';
+      if(len>110){
+        const mid=ptsPx[Math.floor(ptsPx.length/2)];
+        const a2=ptsPx[Math.max(0,Math.floor(ptsPx.length/2)-1)], b2=ptsPx[Math.min(ptsPx.length-1,Math.floor(ptsPx.length/2)+1)];
+        let ang=Math.atan2(b2[1]-a2[1],b2[0]-a2[0])*180/Math.PI;
+        if(ang>90||ang<-90) ang+=180;
+        sv+='<text x="'+mid[0].toFixed(1)+'" y="'+mid[1].toFixed(1)+'" font-size="11" font-weight="600" fill="#1f2937" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="middle" transform="rotate('+ang.toFixed(0)+' '+mid[0].toFixed(1)+' '+mid[1].toFixed(1)+')">'+escA(st[0])+'</text>';
+      }
+    });
+  });
+  const houseSet={}; areaHousesIn(a).forEach(function(i){ houseSet[i]=1; });
+  (GIS.B||[]).forEach(function(b,bi){
+    if(!houseSet[bi]) return;
+    const ring=(b&&b.length&&Array.isArray(b[0])&&Array.isArray(b[0][0]))?b[0]:b;
+    let dstr='';
+    ring.forEach(function(q,qi){ const p=px(q[1],q[0]); dstr+=(qi?"L":"M")+p[0].toFixed(1)+" "+p[1].toFixed(1)+" "; });
+    dstr+="Z";
+    sv+='<path d="'+dstr+'" fill="#fff" stroke="#6b7280" stroke-width="1"/>';
+    const m=MARKS[bi]; const c=px(HOUSEPTS[bi][0],HOUSEPTS[bi][1]);
+    const code=m&&m.st==="wants_to_come"?"W":m&&m.st==="thinking"?"T":m&&m.st==="not_home"?"N":m&&m.st==="dnv"?"X":m&&m.st==="commercial"?"C":"";
+    if(code){
+      sv+='<text x="'+c[0].toFixed(1)+'" y="'+(c[1]+4).toFixed(1)+'" font-size="13" font-weight="800" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="middle">'+code+'</text>';
+    } else if(HNUM[bi]){
+      sv+='<text x="'+c[0].toFixed(1)+'" y="'+(c[1]+3).toFixed(1)+'" font-size="7.5" fill="#475569" stroke="#fff" stroke-width="2" paint-order="stroke" text-anchor="middle">'+escA(HNUM[bi])+'</text>';
+    }
+  });
+  let ap=''; a.pts.forEach(function(q,qi){ const p=px(q[0],q[1]); ap+=(qi?"L":"M")+p[0].toFixed(1)+" "+p[1].toFixed(1)+" "; }); ap+="Z";
+  sv+='<path d="'+ap+'" fill="none" stroke="#000" stroke-width="2.5"/>';
+  let np=0;
+  (GIS.P||[]).forEach(function(p){
+    if(inB(p[1],p[0])){
+      np++; const c=px(p[1],p[0]);
+      sv+='<circle cx="'+c[0].toFixed(1)+'" cy="'+c[1].toFixed(1)+'" r="7" fill="#fff" stroke="#334155" stroke-width="1.2"/><text x="'+c[0].toFixed(1)+'" y="'+(c[1]+3).toFixed(1)+'" font-size="9" font-weight="800" fill="#334155" text-anchor="middle">P</text>';
+    }
+  });
+  sv+='<g transform="translate('+(w-34)+',30)"><polygon points="0,-16 6,4 0,-2 -6,4" fill="#111"/><text x="0" y="20" font-size="11" font-weight="800" fill="#111" text-anchor="middle">N</text></g>';
+  sv+='<g transform="translate(12,'+(hh-14)+')"><line x1="0" y1="0" x2="'+(100*sc).toFixed(1)+'" y2="0" stroke="#111" stroke-width="2"/><line x1="0" y1="-4" x2="0" y2="4" stroke="#111" stroke-width="2"/><line x1="'+(100*sc).toFixed(1)+'" y1="-4" x2="'+(100*sc).toFixed(1)+'" y2="4" stroke="#111" stroke-width="2"/><text x="'+((100*sc)/2).toFixed(1)+'" y="-6" font-size="10" fill="#111" text-anchor="middle">100 m</text></g>';
+  const dateStr=fmtDate(todayISO());
+  const bd=areaBreakdown(a);
+  const streets=(a.streets||[]).join(", ");
+  return '<!doctype html><html><head><meta charset="utf-8"><title>Area '+a.id+' print</title><style>@page{size:Letter;margin:11mm}body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#000;margin:0}.ph{font-size:21px;font-weight:800;margin:0 0 2px}.ps{font-size:13px;margin:1px 0}svg{width:100%;height:auto;display:block;border:1px solid #cbd5e1;border-radius:6px;margin:8px 0}.plg{font-size:13px;margin:6px 0 2px}.pft{font-size:11px;color:#374151;margin-top:6px}</style></head><body>'
+    +'<div class="ph">Area '+a.id+' &middot; '+(a.group?escA(a.group):"Unassigned")+'</div>'
+    +'<div class="ps">&asymp;'+areaHomeCount(a)+' homes &middot; '+areaMarked(a)+' marked &middot; printed '+dateStr+'</div>'
+    +(streets?'<div class="ps">Streets: '+escA(streets)+'</div>':'')
+    +'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+w.toFixed(0)+' '+hh.toFixed(0)+'">'+sv+'</svg>'
+    +'<div class="plg"><b>W</b> wants to come &middot; <b>T</b> thinking it over &middot; <b>N</b> not home &middot; <b>X</b> do not visit &middot; <b>C</b> commercial building &middot; plain box = not visited yet</div>'
+    +(bd?'<div class="ps">'+escA(bd)+'</div>':'')
+    +'<div class="ps">Parking spots on this map: '+np+'</div>'
+    +'<div class="pft">Bus visitation map &middot; area '+a.id+' &middot; '+dateStr+'</div>'
+    +'</body></html>';
+}
+
+/* ---- quick-key entry: key paper results back in, street by street ---- */
+let keyAreaId=null, keyOpenStreet=null, keyCache=null;
+function adminKeyHtml(){
+  let h='<div class="ahead" style="margin-top:0">Key in paper results</div>';
+  h+='<div style="font-size:11px;color:#64748b;margin-bottom:8px">Type-up visit results from the printed map. Tap a street, then tap a letter next to each house: <b>W</b> wants to come &middot; <b>T</b> thinking &middot; <b>N</b> not home &middot; <b>X</b> do not visit. Tapping the same letter again clears it.</div>';
+  if(!AREAS.length){ h+='<div style="font-size:12px;color:#64748b">Circle an area on the map first.</div>'; return h; }
+  h+='<div style="display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 8px">'+AREAS.map(function(a){
+    const on=keyAreaId===a.id;
+    return '<button class="cbtn" style="padding:5px 12px;font-size:13px'+(on?';border-color:#47779f;background:#47779f;color:#fff':'')+'" onclick="keyPickArea('+a.id+')">Area '+a.id+(a.group?' &middot; '+escA(a.group):'')+'</button>';
+  }).join("")+'</div>';
+  if(!keyAreaId){ h+='<div style="font-size:12px;color:#64748b">Pick an area.</div>'; return h; }
+  h+=keyStreetsHtml();
+  return h;
+}
+function keyPickArea(id){ keyAreaId=id; keyOpenStreet=null; keyCache=null; rerenderPanel(); }
+function keyHouses(a){
+  if(keyCache&&keyCache.id===a.id) return keyCache.list;
+  const groups={};
+  for(let i=0;i<HOUSEPTS.length;i++){
+    if(!pip(HOUSEPTS[i][0],HOUSEPTS[i][1],a.pts)) continue;
+    const sn=nearestStreetName(HOUSEPTS[i][0],HOUSEPTS[i][1],60)||"Other streets";
+    (groups[sn]=groups[sn]||[]).push(i);
+  }
+  const out=Object.keys(groups).sort().map(function(sn){
+    const arr=groups[sn].slice().sort(function(x,y){
+      return (parseInt(HNUM[x]||"999999",10)-parseInt(HNUM[y]||"999999",10))||x-y;
+    });
+    return {name:sn, houses:arr};
+  });
+  keyCache={id:a.id, list:out}; return out;
+}
+function keyStreetsHtml(){
+  const a=AREAS.find(function(x){return x.id===keyAreaId;}); if(!a) return "";
+  const sts=keyHouses(a); let h='';
+  sts.forEach(function(st,si){
+    const marked=st.houses.filter(function(i){return isHandled(i);}).length;
+    const open=keyOpenStreet===si;
+    const allC=marked===st.houses.length;
+    h+='<div style="border:1px solid #cbd5e1;border-radius:10px;margin:4px 0;overflow:hidden">';
+    h+='<button style="all:unset;display:flex;justify-content:space-between;align-items:center;width:100%;box-sizing:border-box;padding:9px 12px;cursor:pointer;font-weight:700;font-size:14px;color:#0f172a" onclick="keyToggle('+si+')"><span>'+escA(st.name)+'</span><span style="font-weight:600;font-size:12px;color:'+(allC?'#16a34a':'#64748b')+'">'+marked+'/'+st.houses.length+'</span></button>';
+    if(open) h+='<div style="border-top:1px solid #e2e8f0">'+st.houses.map(function(i){return keyRowHtml(i);}).join("")+'</div>';
+    h+='</div>';
+  });
+  return h;
+}
+function keyToggle(si){
+  keyOpenStreet=(keyOpenStreet===si)?null:si;
+  if(keyOpenStreet!==null){
+    const a=AREAS.find(function(x){return x.id===keyAreaId;});
+    if(a){ const st=keyHouses(a)[si]; if(st) keyFillNumbers(st.houses.filter(function(i){return !HNUM[i];}).slice(0,12),0); }
+  }
+  rerenderPanel();
+}
+function keyFillNumbers(list,k){
+  if(k>=list.length||!navigator.onLine) return;
+  const i=list[k];
+  if(!HNUM[i]) lookupHouseNum(i);
+  setTimeout(function(){ keyFillNumbers(list,k+1); },1400);
+}
+function keyRowHtml(i){
+  const m=MARKS[i]||{};
+  const num=HNUM[i]?escA(HNUM[i]):"&mdash;";
+  const btns=[["wants_to_come","W"],["thinking","T"],["not_home","N"],["dnv","X"]].map(function(p){
+    const on=m.st===p[0];
+    return '<button style="width:30px;height:30px;border-radius:8px;border:1.5px solid '+(on?MARK_STYLE[p[0]].c:'#94a3b8')+';background:'+(on?MARK_STYLE[p[0]].c:'#fff')+';color:'+(on?'#fff':'#334155')+';font-weight:800;font-size:13px;cursor:pointer" onclick="keySet('+i+',\''+p[0]+'\')">'+p[1]+'</button>';
+  }).join("");
+  return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 12px;border-bottom:1px solid #f1f5f9"><span style="font-size:14px;color:#0f172a">'+num+'</span><span style="display:flex;gap:4px">'+btns+'</span></div>';
+}
+function keySet(i,st){
+  if(MARKS[i]&&MARKS[i].st===st){ MARKS[i].st=null; }
+  else {
+    if(!MARKS[i]) MARKS[i]={};
+    MARKS[i].st=st;
+    if(!MARKS[i].log) MARKS[i].log=[];
+    const last=MARKS[i].log[MARKS[i].log.length-1];
+    if(!(last&&last.o===st&&last.d===todayISO())) MARKS[i].log.push({d:todayISO(),o:st});
+  }
+  renderMarks(); refreshZones(); updateProgress(); updateCounts(); saveState(); rerenderPanel();
+}
+
+/* ---- backup: one file with everything on this phone ---- */
+function backupObj(){
+  return {
+    app:"bus-visitation-map", ver:2, saved:new Date().toISOString(),
+    marks:MARKS, hnum:HNUM, hzip:HZIP,
+    zones:zones.map(function(z){return {f:!!z.forceDone};}),
+    pray:PRAYERS.map(function(p){return {n:p.n,d:!!p._done};}),
+    areas:AREAS, groups:GROUPS, admin:adminMode, showAll:showAllDots
+  };
+}
+function backupDownload(){
+  try{
+    const blob=new Blob([JSON.stringify(backupObj())],{type:"application/json"});
+    const url=URL.createObjectURL(blob);
+    const aEl=document.createElement("a");
+    aEl.href=url; aEl.download="bus-visitation-backup-"+todayISO()+".json";
+    document.body.appendChild(aEl); aEl.click();
+    setTimeout(function(){ if(aEl.parentNode) aEl.parentNode.removeChild(aEl); URL.revokeObjectURL(url); },500);
+  }catch(e){ alert("Download did not work: "+e); }
+}
+function backupRestore(input){
+  const f=input.files&&input.files[0]; if(!f) return;
+  const r=new FileReader();
+  r.onload=function(){
+    let d=null;
+    try{ d=JSON.parse(r.result); }catch(e){ alert("That file is not a backup."); return; }
+    if(!d||(d.app!=="bus-visitation-map"&&!("marks" in d)&&!("areas" in d))){ alert("That file is not a bus visitation backup."); return; }
+    if(!confirm("Replace everything currently saved on this phone with the backup from "+(d.saved||"an unknown date")+"?")) return;
+    applyBackup(d);
+  };
+  r.readAsText(f);
+}
+function applyBackup(d){
+  try{
+    if(d.zones&&d.zones.length===zones.length) d.zones.forEach(function(zz,i){ zones[i].forceDone=!!zz.f; });
+    MARKS=d.marks||{};
+    Object.keys(MARKS).forEach(function(k){ const m=MARKS[k]; if(m&&!m.log) m.log=[]; if(m&&m.st&&!m.log.length) m.log=[{d:"",o:m.st}]; });
+    HNUM=d.hnum||{}; HZIP=d.hzip||{};
+    if(d.pray) d.pray.forEach(function(pp,i){ if(PRAYERS[i]){ PRAYERS[i].n=pp.n; PRAYERS[i]._done=pp.d; } });
+    if(d.groups&&d.groups.length) GROUPS=d.groups;
+    if(d.areas) AREAS=d.areas;
+    AREAS.forEach(function(a,idx){ a.id=idx+1; });
+    areaCounter=AREAS.length+1;
+    if(d.admin!==undefined) adminMode=!!d.admin;
+    if(d.showAll!==undefined) showAllDots=!!d.showAll;
+    keyAreaId=null; keyOpenStreet=null; keyCache=null;
+    saveState(); renderMarks(); refreshAreas(); refreshStreetLines(); refreshZones(); updateCounts(); updateProgress(); rerenderPanel();
+    const nm=Object.keys(MARKS).filter(function(k){return MARKS[k]&&isHandled(+k);}).length;
+    alert("Backup restored: "+AREAS.length+" areas, "+nm+" marked homes.");
+  }catch(e){ alert("Restore failed: "+e); }
+}
+function adminBackupHtml(){
+  const nm=Object.keys(MARKS).filter(function(k){return MARKS[k]&&isHandled(+k);}).length;
+  let h='<div class="ahead" style="margin-top:0">Backup</div>';
+  h+='<div style="font-size:11px;color:#64748b;margin-bottom:8px">Everything on this phone ('+AREAS.length+' areas, '+GROUPS.length+' groups, '+nm+' marked homes, visit history, signups) saved as one file. Keep a copy in your email or a folder. Importing a backup replaces what is on this phone.</div>';
+  h+='<button class="cbtn" style="padding:9px 14px;font-size:14px" onclick="backupDownload()">Download backup</button>';
+  h+='<div style="margin:8px 0 4px"><label class="cbtn" style="display:inline-block;cursor:pointer;padding:9px 14px;font-size:14px">Import backup<input type="file" accept=".json,application/json" style="display:none" onchange="backupRestore(this)"></label></div>';
+  return h;
+}
+
 function saveState(){
   if(saveTimer) clearTimeout(saveTimer);
   saveTimer=setTimeout(function(){
@@ -775,7 +1032,7 @@ function saveState(){
         marks:MARKS, hnum:HNUM, hzip:HZIP,
         zones:zones.map(function(z){return {f:!!z.forceDone};}),
         pray:PRAYERS.map(function(p){return {n:p.n,d:!!p._done};}),
-        areas:AREAS, groups:GROUPS, admin:adminMode
+        areas:AREAS, groups:GROUPS, admin:adminMode, showAll:showAllDots
       }));
     }catch(e){}
   },300);
@@ -798,6 +1055,7 @@ function loadState(){
     AREAS.forEach(function(a,idx){ a.id=idx+1; });
     areaCounter=AREAS.length+1;
     if(d.admin!==undefined) adminMode=!!d.admin;
+    if(d.showAll!==undefined) showAllDots=!!d.showAll;
     return true;
   }catch(e){ return false; }
 }
@@ -849,6 +1107,7 @@ function areaPopup(a){
   if(WORKER_DEMO)h+='<div style="font-size:11px;color:#64748b">To mark a home, tap the home itself on the map, marked or not. Marked homes show a colored dot.</div>';
   else{
   h+='<div class="pbtns">'+GROUPS.map(function(g,gi){ const on=a.group===g.name; return '<button class="pbtn"'+(on?' style="border-color:'+groupColor(gi)+';background:'+groupColor(gi)+';color:#fff"':' style="border-color:'+groupColor(gi)+';color:'+groupColor(gi)+'"')+' onclick="assignArea('+a.id+','+gi+')">'+g.name+'</button>'; }).join("")+'</div>';
+  h+='<button class="pbtn" onclick="printArea('+a.id+')">Print this area</button>';
   h+='<button class="pbtn" onclick="toggleAreaDone('+a.id+')">'+(a.done?'Done &check; tap to undo':'Mark done')+'</button>';
   h+='<button class="pbtn" onclick="removeArea('+a.id+')">Remove area</button>';
   }
@@ -959,6 +1218,8 @@ function countsText(){
 }
 function refreshZones(){ zones.forEach(function(z){ const poly=zoneLayers[z.id]; if(poly) poly.setStyle(styleFor(z)); }); }
 function renderMarks(){
+  const vis=dotsVisible(); lastDotsState=vis;
+  if(!vis){ if(markLayer){ map.removeLayer(markLayer); markLayer=null; } return; }
   if(markLayer) map.removeLayer(markLayer);
   markLayer=L.layerGroup().addTo(map);
   Object.keys(MARKS).forEach(function(k){
@@ -1226,56 +1487,6 @@ function toggleAdminMode(){ adminMode=!adminMode; saveState(); rerenderPanel(); 
 function closeCirclePanel(){ document.getElementById("circlePanel").style.display="none"; }
 function stateSnapshot(){
   return JSON.stringify({marks:MARKS,hnum:HNUM,hzip:HZIP,zones:zones.map(function(z){return {f:!!z.forceDone};}),pray:PRAYERS.map(function(p){return {n:p.n,d:!!p._done};}),areas:AREAS,groups:GROUPS,admin:adminMode});
-}
-function bkOverlay(){
-  let ov=document.getElementById("bkOv");
-  if(!ov){ ov=document.createElement("div"); ov.id="bkOv"; ov.style.cssText="position:fixed;inset:0;z-index:5000;background:rgba(15,23,42,.5);display:flex;align-items:center;justify-content:center;padding:14px"; document.body.appendChild(ov); }
-  return ov;
-}
-function backupShow(){
-  const ov=bkOverlay();
-  ov.innerHTML='<div style="background:#fff;border-radius:12px;max-width:560px;width:100%;max-height:82%;display:flex;flex-direction:column;padding:14px;font-size:13px;color:#0f172a">'+
-    '<b>Backup data</b>'+
-    '<div style="font-size:12px;color:#475569;margin:4px 0">Copy all of the text below and paste it somewhere safe, like Notes or an email to yourself.</div>'+
-    '<textarea id="bkTxt" readonly style="flex:1;min-height:200px;width:100%;font-size:11px;font-family:monospace;border:1px solid #cbd5e1;border-radius:8px;padding:8px;box-sizing:border-box"></textarea>'+
-    '<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">'+
-    '<button class="cbtn dark" onclick="backupCopy()">Copy all</button>'+
-    '<button class="cbtn" onclick="backupDownload()">Download file</button>'+
-    '<button class="cbtn" onclick="backupHide()">Close</button></div></div>';
-  document.getElementById("bkTxt").value=stateSnapshot();
-}
-function backupCopy(){
-  const t=document.getElementById("bkTxt"); t.focus(); t.select();
-  try{ t.setSelectionRange(0,t.value.length); }catch(e){}
-  let ok=false; try{ ok=document.execCommand("copy"); }catch(e){}
-  if(ok) alert("Copied. Paste it into Notes or an email to yourself.");
-  else if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(t.value).then(function(){ alert("Copied. Paste it into Notes or an email to yourself."); },function(){ alert("Long-press the text and use Copy."); });
-  else alert("Long-press the text and use Copy.");
-}
-function backupDownload(){
-  const t=document.getElementById("bkTxt").value;
-  const a=document.createElement("a");
-  a.href=URL.createObjectURL(new Blob([t],{type:"application/json"}));
-  a.download="bus-map-backup.json";
-  document.body.appendChild(a); a.click(); a.remove();
-}
-function backupHide(){ const o=document.getElementById("bkOv"); if(o) o.remove(); }
-function restoreShow(){
-  const ov=bkOverlay();
-  ov.innerHTML='<div style="background:#fff;border-radius:12px;max-width:560px;width:100%;max-height:82%;display:flex;flex-direction:column;padding:14px;font-size:13px;color:#0f172a">'+
-    '<b>Restore from backup</b>'+
-    '<div style="font-size:12px;color:#475569;margin:4px 0">Paste the backup text here. This replaces what is on this phone, so back up first if you still need what is here.</div>'+
-    '<textarea id="bkTxt" style="flex:1;min-height:200px;width:100%;font-size:11px;font-family:monospace;border:1px solid #cbd5e1;border-radius:8px;padding:8px;box-sizing:border-box"></textarea>'+
-    '<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">'+
-    '<button class="cbtn dark" onclick="restoreApply()">Restore</button>'+
-    '<button class="cbtn" onclick="backupHide()">Cancel</button></div></div>';
-}
-function restoreApply(){
-  const t=document.getElementById("bkTxt").value.trim();
-  let st=null; try{ st=JSON.parse(t); }catch(e){}
-  if(!st||typeof st!=="object"||!("marks" in st)){ alert("That does not look like a backup. Paste the exact text from a backup."); return; }
-  try{ localStorage.setItem(SAVE_KEY,JSON.stringify(st)); }catch(e){ alert("Could not save the backup on this phone."); return; }
-  backupHide(); location.reload();
 }
 function showTips(){
   let ov=document.getElementById("tipsOv");
