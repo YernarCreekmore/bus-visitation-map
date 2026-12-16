@@ -85,6 +85,7 @@
     <button class="chip" id="resetBtn" onclick="if(confirm('Wipe everything saved on this phone and start over?')){localStorage.removeItem('brm_state_v11');localStorage.removeItem('brm_state_v10');location.reload();}">Reset</button>
     <span class="seg">
       <button class="on" data-s="map" onclick="showScreen('map')">Map</button>
+      <button data-s="buses" id="segBuses" onclick="showScreen('buses')">Buses</button>
       <button data-s="workers" onclick="showScreen('workers')">Workers</button>
       <button data-s="admin" onclick="showScreen('admin')">Admin</button>
     </span>
@@ -364,11 +365,13 @@ function renderChips(){
     const st=active&&color?' style="border-color:'+color+';background:'+color+';color:#fff"':'';
     return '<button class="chip'+(active?' active':'')+'"'+st+' onclick="chipClick(\''+label+'\')">'+label+'</button>';
   };
-  el.innerHTML=btn("Circle an area",tool==="circle")+(WORKER_DEMO?"":btn("Show all dots",showAllDots));
+  el.innerHTML=btn("Circle an area",tool==="circle")+(WORKER_DEMO?"":(hideDots?btn("Show dots",false):showAllDots?btn("Remove dots",true):btn("Show all dots",false)));
 }
 function chipClick(label){
   if(label==="Circle an area") setTool("circle");
-  else if(label==="Show all dots"){ showAllDots=!showAllDots; renderChips(); renderMarks(); saveState(); }
+  else if(label==="Show all dots"){ showAllDots=true; hideDots=false; renderChips(); fitAllDots(); renderMarks(); saveState(); }
+  else if(label==="Remove dots"){ hideDots=true; showAllDots=false; renderChips(); renderMarks(); saveState(); }
+  else if(label==="Show dots"){ hideDots=false; renderChips(); renderMarks(); saveState(); }
   }
 function onZoneClick(id,ll){
 }
@@ -382,7 +385,9 @@ function showScreen(s){
   if(s==="map"){ p.style.display="none"; chips.style.display="flex"; }
   else{
     chips.style.display="none"; p.style.display="block";
-    p.innerHTML = s==="workers" ? workersHtml() : adminHtml();
+    if(s==="buses" && typeof busMap!=="undefined" && busMap){ try{busMap.remove();}catch(e){} busMap=null; }
+    p.innerHTML = s==="buses" ? busesHtml() : (s==="workers" ? workersHtml() : adminHtml());
+    if(s==="buses") setTimeout(initBusMap,60);
   }
 }
 function rerenderPanel(){ if(screen!=="map") showScreen(screen); }
@@ -451,7 +456,13 @@ function adminGroupsHtml(){
     h+='<div style="display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 10px"><button class="cbtn" style="padding:3px 8px;font-size:11px" onclick="addMember('+gi+')">+ Add worker</button><button class="cbtn" style="padding:3px 8px;font-size:11px" onclick="renameGroup('+gi+')">Rename</button><button class="cbtn" style="padding:3px 8px;font-size:11px" onclick="removeGroup('+gi+')">Remove group</button></div>';
   });
   h+='<button class="cbtn" style="padding:4px 10px;font-size:12px" onclick="addGroup()">+ Add group</button>';
-  h+='<div style="font-size:11px;color:#64748b;margin:10px 0 2px">Captain sign-ins and more admin roles will land here as they are built.</div>';
+  h+='<div class="ahead" style="margin-top:14px">Bus captain links</div>';
+  h+='<div style="font-size:11px;color:#64748b;margin-bottom:6px">Send each captain their link. Opened on their phone it starts scoped to just their bus. Yours (super admin) stays the plain address. Territories are the rough print-map read for now.</div>';
+  Object.keys(BUS_TERR).sort(function(a,b){return (+a)-(+b);}).forEach(function(bn){
+    const c=BUS_COLORS[bn]||"#888888";
+    h+='<div style="display:flex;gap:8px;align-items:center;margin:3px 0"><span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:'+c+';flex:0 0 12px"></span><span style="font-weight:700;font-size:12px;width:54px">Bus '+bn+'</span><button class="cbtn" style="padding:3px 8px;font-size:11px" onclick="copyBusLink(\'?bus='+bn+'\')">Copy captain link</button><button class="cbtn" style="padding:3px 8px;font-size:11px" onclick="window.open(location.origin+location.pathname+\'?bus='+bn+'\',\'_blank\')">Open</button></div>';
+  });
+
   h+='<div class="ahead" style="margin-top:14px">Circled areas</div>';
   h+='<div style="font-size:11px;color:#64748b;margin-bottom:6px">Every circle you drew on the Map, with who is working it. Tap a group button to assign or change it.</div>';
   if(AREAS.length){
@@ -777,8 +788,13 @@ const SAVE_KEY="brm_state_v11";
 let saveTimer=null, pinsData=[], lastAnalysis=null;
 
 /* ---- v18: zoom-gated dots, printable report, quick-key entry, backup file ---- */
-let showAllDots=false, lastDotsState=true;
-function dotsVisible(){ if(keyMode) return true; return showAllDots||map.getZoom()>=16; }
+let showAllDots=false, hideDots=false, lastDotsState=true;
+function dotsVisible(){ if(keyMode) return true; if(hideDots) return false; if(showAllDots) return true; return map.getZoom()>=16; }
+function fitAllDots(){
+  const pts=[]; Object.keys(MARKS).forEach(function(k){ const i=+k; if(MARKS[k]&&MARKS[k].st&&HOUSEPTS[i]) pts.push([HOUSEPTS[i][0],HOUSEPTS[i][1]]); });
+  if(!pts.length){ map.setView([35.482,-97.540],12); return; }
+  try{ map.fitBounds(L.latLngBounds(pts).pad(0.15)); }catch(e){}
+}
 
 /* ---- printable report: one black-and-white page per circled area ---- */
 function printArea(id,ws){
@@ -1195,6 +1211,65 @@ function countsText(){
   return zoneDoneCount()+" of "+t.zones+" zones green &middot; "+t.done+"/"+t.tot+" houses marked ("+Math.round(100*t.done/Math.max(1,t.tot))+"%)";
 }
 function refreshZones(){ zones.forEach(function(z){ const poly=zoneLayers[z.id]; if(poly) poly.setStyle(styleFor(z)); }); }
+
+/* ---- v21: all-bus super admin view + captain links ---- */
+let busMap=null, busOutline=null;
+function busesHtml(){
+  let h='<div class="ahead" style="margin-top:0">All buses</div>';
+  h+='<div style="font-size:11px;color:#64748b;margin-bottom:6px">Rough territory outlines read from the 2026 print map. Tap a bus on the map or a chip below to open its area on the Map tab. Colors are placeholders until the official list lands.</div>';
+  h+='<div id="busmap" style="height:58vh;min-height:340px;border:1.5px solid #cbd5e1;border-radius:12px;background:#eef2f7"></div>';
+  h+='<div style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 4px">';
+  Object.keys(BUS_TERR).sort(function(a,b){return (+a)-(+b);}).forEach(function(bn){
+    const c=BUS_COLORS[bn]||"#888888"; const hi=(+bn)===8;
+    h+='<button class="cbtn" style="padding:4px 10px;font-size:12px;border-color:'+c+';color:'+(hi?'#fff':c)+';background:'+(hi?c:'#fff')+';font-weight:700" onclick="focusBusNum('+bn+',true)">Bus '+bn+'</button>';
+  });
+  h+='</div>';
+  return h;
+}
+function initBusMap(){
+  const el=document.getElementById("busmap"); if(!el) return;
+  if(busMap){ try{busMap.remove();}catch(e){} busMap=null; }
+  if(!window.L) return;
+  busMap=L.map("busmap",{zoomControl:true});
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"&copy; OpenStreetMap contributors"}).addTo(busMap);
+  let all=null;
+  Object.keys(BUS_TERR).forEach(function(bn){
+    const c=BUS_COLORS[bn]||"#888888"; const hi=(+bn)===8;
+    BUS_TERR[bn].forEach(function(ring){
+      const latlngs=ring.map(function(p){return [p[0],p[1]];});
+      const pl=L.polygon(latlngs,{color:c,weight:hi?5:3,fillColor:c,fillOpacity:hi?0.22:0.10});
+      pl.bindTooltip("Bus "+bn,{sticky:true});
+      pl.on("click",function(){ focusBusNum(bn,true); });
+      pl.addTo(busMap);
+      const b=pl.getBounds(); all=all?all.extend(b):b;
+    });
+  });
+  if(all) busMap.fitBounds(all.pad(0.12));
+  setTimeout(function(){ try{busMap.invalidateSize();}catch(e){} },80);
+}
+function busTerrBounds(n){
+  const t=BUS_TERR[n]; if(!t) return null; let b=null;
+  t.forEach(function(ring){ ring.forEach(function(p){ const ll=L.latLng(p[0],p[1]); b=b?b.extend(ll):L.latLngBounds(ll,ll); }); });
+  return b;
+}
+function focusBusNum(n,goMap){
+  if(goMap) showScreen("map");
+  const b=busTerrBounds(n); if(!b||!map) return;
+  try{ if(busOutline){ map.removeLayer(busOutline); busOutline=null; } }catch(e){}
+  try{
+    busOutline=L.layerGroup(BUS_TERR[n].map(function(r){
+      return L.polygon(r.map(function(p){return [p[0],p[1]];}),{color:BUS_COLORS[n]||"#47779f",weight:4,dashArray:"6 6",fill:false,interactive:false});
+    })).addTo(map);
+  }catch(e){}
+  map.fitBounds(b.pad(0.12));
+}
+function copyBusLink(q){
+  const url=location.origin+location.pathname+q;
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(url).then(function(){ alert("Copied: "+url); },function(){ window.prompt("Copy this link:",url); });
+  } else window.prompt("Copy this link:",url);
+}
+
 function renderMarks(){
   const vis=dotsVisible(); lastDotsState=vis;
   if(!vis){ if(markLayer){ map.removeLayer(markLayer); markLayer=null; } return; }
@@ -1487,6 +1562,13 @@ function tipsDone(){
 }
 
 const WORKER_DEMO=(function(){try{return new URLSearchParams(location.search).get("worker")==="1";}catch(e){return false;}})();
+const URLQ=(function(){try{return new URLSearchParams(location.search);}catch(e){return new URLSearchParams("");}})();
+const BUS_NUM=(function(){const v=parseInt(URLQ.get("bus"),10);return isNaN(v)||v<=0?0:v;})();
+const IS_CAPTAIN=BUS_NUM>0;
+const IS_SUPER=!IS_CAPTAIN&&!WORKER_DEMO;
+const BUS_TERR={"1":[[[35.401966,-97.533474],[35.401686,-97.472796],[35.372553,-97.475428],[35.372833,-97.536106]]],"2":[[[35.478363,-97.510018],[35.478242,-97.483816],[35.457607,-97.485680],[35.457728,-97.511882]]],"3":[[[35.442132,-97.553300],[35.442017,-97.528477],[35.428665,-97.529683],[35.428779,-97.554506]]],"5":[[[35.457670,-97.499471],[35.457524,-97.467753],[35.423536,-97.470823],[35.423682,-97.502541]]],"6":[[[35.382455,-97.515922],[35.382264,-97.474551],[35.367698,-97.475866],[35.367889,-97.517238]],[[35.367889,-97.517238],[35.367698,-97.475866],[35.320357,-97.480142],[35.320548,-97.521514]]],"8":[[[35.478631,-97.567938],[35.478363,-97.510018],[35.458941,-97.511773],[35.459209,-97.569693]]],"10":[[[35.444439,-97.526879],[35.444324,-97.502056],[35.427330,-97.503591],[35.427445,-97.528414]]],"11":[[[35.414833,-97.532312],[35.414553,-97.471634],[35.401686,-97.472796],[35.401966,-97.533474]]],"12":[[[35.461965,-97.640632],[35.461554,-97.551546],[35.440918,-97.553410],[35.441329,-97.642496]]],"13":[[[35.403872,-97.578002],[35.403659,-97.531942],[35.381324,-97.533959],[35.381537,-97.580020]]],"14":[[[35.510535,-97.639556],[35.510191,-97.565088],[35.459209,-97.569693],[35.459552,-97.644161]]],"15":[[[35.441329,-97.642496],[35.440918,-97.553410],[35.421496,-97.555164],[35.421907,-97.644251]]],"16":[[[35.487922,-97.476044],[35.487654,-97.418124],[35.470660,-97.419659],[35.470927,-97.477579]]],"19":[[[35.415039,-97.576993],[35.414827,-97.530933],[35.403659,-97.531942],[35.403872,-97.578002]]],"20":[[[35.381534,-97.579468],[35.381241,-97.516032],[35.367889,-97.517238],[35.368181,-97.580674]],[[35.368181,-97.580674],[35.367889,-97.517238],[35.320548,-97.521514],[35.320841,-97.584950]]]};
+const BUS_COLORS={"1":"#2a9696","2":"#c8461e","3":"#aa288c","5":"#eb9600","6":"#3264be","8":"#8c3cdc","10":"#1e9646","11":"#cd6400","12":"#0078aa","13":"#467832","14":"#0078ff","15":"#6e46aa","16":"#8232be","19":"#d72d5a","20":"#825a28"};
+
 if(WORKER_DEMO){
   try{
     document.querySelectorAll(".seg button[data-s='workers'],.seg button[data-s='admin']").forEach(function(b){b.remove();});
@@ -1496,6 +1578,21 @@ if(WORKER_DEMO){
     if(seg&&seg.parentNode){ var w=document.createElement("span"); w.style.cssText="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:#47779f;white-space:nowrap"; w.innerHTML='Worker view (demo) &middot; <a href="'+location.pathname+'" style="color:#47779f;text-decoration:underline">Exit</a>'; seg.parentNode.insertBefore(w,seg.nextSibling); }
   }catch(e){}
 }
+
+if(IS_CAPTAIN){
+  try{
+    const sb=document.getElementById("segBuses"); if(sb) sb.style.display="none";
+    const seg=document.querySelector(".seg");
+    if(seg&&seg.parentNode){
+      const w=document.createElement("span");
+      w.style.cssText="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:#8c3cdc;white-space:nowrap";
+      w.innerHTML="Bus "+BUS_NUM+" &middot; captain";
+      seg.parentNode.insertBefore(w,seg.nextSibling);
+    }
+  }catch(e){}
+  setTimeout(function(){ try{ focusBusNum(BUS_NUM,false); }catch(e){} },1500);
+}
+
 buildZones();
 buildHousePts();
 const stateWasLoaded=loadState();
