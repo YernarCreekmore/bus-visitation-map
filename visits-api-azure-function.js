@@ -120,11 +120,11 @@ function parseConn(cs) {
   const table = parts["tableendpoint"] || ("https://" + name + ".table." + suffix);
   return { name: name, key: Buffer.from(parts["accountkey"], "base64"), table: table.replace(/\/+$/, "") };
 }
-function tableReq(cfg, method, path, bodyObj) {
+function tableReq(cfg, method, path, bodyObj, extraHeaders) {
   const https = require("https");
   return new Promise(function (resolve, reject) {
     const date = new Date().toUTCString();
-    const contentType = bodyObj ? "application/json" : "";
+    const contentType = bodyObj ? "application/json;odata=nometadata" : "";
     const canonical = "/" + cfg.name + path;
     const stringToSign = [method.toUpperCase(), "", contentType, date, canonical].join("\n");
     const sig = require("crypto").createHmac("sha256", cfg.key).update(stringToSign, "utf8").digest("base64");
@@ -134,9 +134,10 @@ function tableReq(cfg, method, path, bodyObj) {
       "Accept": "application/json;odata=nometadata",
       "Authorization": "SharedKeyLite " + cfg.name + ":" + sig
     };
-    if (contentType) headers["Content-Type"] = contentType + ";odata=nometadata";
+    if (contentType) headers["Content-Type"] = contentType;
     const payload = bodyObj ? JSON.stringify(bodyObj) : null;
     if (payload) headers["Content-Length"] = Buffer.byteLength(payload);
+    if (extraHeaders) Object.keys(extraHeaders).forEach(function (k) { headers[k] = extraHeaders[k]; });
     const u = new URL(cfg.table + path);
     const reqOpts = { method: method, hostname: u.hostname, path: u.pathname + (u.search || ""), headers: headers };
     const rq = https.request(reqOpts, function (rs) {
@@ -165,7 +166,7 @@ async function putEntity(cfg, table, pk, rk, dataJson) {
 }
 async function delEntity(cfg, table, pk, rk) {
   const path = "/" + table + "(PartitionKey='" + pk + "',RowKey='" + rk + "')";
-  await tableReq(cfg, "DELETE", path + "?ifMatch=*", null).catch(function () {});
+  await tableReq(cfg, "DELETE", path, null, { "If-Match": "*" }).catch(function () {});
 }
 async function getEntity(cfg, table, pk, rk) {
   const path = "/" + table + "(PartitionKey='" + pk + "',RowKey='" + rk + "')";
