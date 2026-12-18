@@ -126,7 +126,8 @@ function tableReq(cfg, method, path, bodyObj, extraHeaders) {
     const date = new Date().toUTCString();
     const contentType = bodyObj ? "application/json;odata=nometadata" : "";
     const canonical = "/" + cfg.name + path;
-    const stringToSign = [method.toUpperCase(), "", contentType, date, canonical].join("\n");
+    // Table service SharedKeyLite string-to-sign is exactly two lines: Date + CanonicalizedResource (Azure "Authorize with Shared Key", Table service / Shared Key Lite section).
+    const stringToSign = date + "\n" + canonical;
     const sig = require("crypto").createHmac("sha256", cfg.key).update(stringToSign, "utf8").digest("base64");
     const headers = {
       "x-ms-date": date,
