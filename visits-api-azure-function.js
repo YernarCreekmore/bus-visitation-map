@@ -8,6 +8,7 @@
 // POST JSON body decides the action:
 //   {"action":"ping"}                                        -> {"ok":true}
 //   {"action":"push","bus":8,"rows":[{i,st,log,note,hn,hz,sg,mts}]} -> {"ok":true,"saved":N}
+//   All visit rows share one partition ("all"); the bus field only picks the roster. 
 //   {"action":"pull","bus":8}                                -> {"ok":true,"rows":[...],"roster":[...]}
 //   {"action":"verify","bus":8,"pin":"123456"}               -> {"ok":true} or {"ok":false}
 //   {"action":"setpin","bus":8,"pin":"123456","adminKey":"..."}     -> {"ok":true}
@@ -74,7 +75,7 @@ module.exports = async function (context, req) {
       const rows = Array.isArray(body.rows) ? body.rows : [];
       await ensureTable(cfg, "visits");
       const existing = {};
-      const list = await readPartition(cfg, "visits", "b" + bus);
+      const list = await readPartition(cfg, "visits", "all");
       list.forEach(function (e) { existing[e.RowKey] = e; });
       let saved = 0;
       const jobs = [];
@@ -86,7 +87,7 @@ module.exports = async function (context, req) {
         if (oldEnt) { try { old = JSON.parse(oldEnt.data || "{}"); } catch (e) { old = null; } }
         const merged = mergeRow(old, r);
         if (merged) {
-          jobs.push(putEntity(cfg, "visits", "b" + bus, rk, JSON.stringify(merged)).then(function () { saved++; }));
+          jobs.push(putEntity(cfg, "visits", "all", rk, JSON.stringify(merged)).then(function () { saved++; }));
         }
       });
       for (let i = 0; i < jobs.length; i += 8) await Promise.all(jobs.slice(i, i + 8));
@@ -95,7 +96,7 @@ module.exports = async function (context, req) {
 
     if (action === "pull") {
       const bus = String(body.bus || "").replace(/[^0-9]/g, "");
-      const list = await readPartition(cfg, "visits", "b" + bus);
+      const list = await readPartition(cfg, "visits", "all");
       const rows = list.map(function (e) { let d = {}; try { d = JSON.parse(e.data || "{}"); } catch (err) {} d.i = e.RowKey; return d; });
       let roster = [];
       try {
