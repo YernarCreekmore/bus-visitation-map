@@ -156,13 +156,13 @@ function tableReq(cfg, method, path, bodyObj, extraHeaders) {
 async function ensureTable(cfg, name) {
   const r = await tableReq(cfg, "POST", "/Tables", { TableName: name });
   if (r.status === 201 || r.status === 409 || r.status === 200) return;
-  throw new Error("Create table " + name + " failed: HTTP " + r.status);
+  throw new Error("Create table " + name + " failed: HTTP " + r.status + (r.body && (r.body.message || r.body["odata.error"] && ((r.body["odata.error"].code || "") + " " + ((r.body["odata.error"].message || {}).value || ""))) ? ": " + (r.body.message || (r.body["odata.error"].code + " " + (r.body["odata.error"].message || {}).value)) : ""));
 }
 async function putEntity(cfg, table, pk, rk, dataJson) {
   const path = "/" + table + "(PartitionKey='" + pk + "',RowKey='" + rk + "')";
   const body = { PartitionKey: pk, RowKey: rk, data: dataJson, ts: String(Date.now()) };
   const r = await tableReq(cfg, "PUT", path, body);
-  if (r.status !== 204 && r.status !== 201) throw new Error("Put " + table + " failed: HTTP " + r.status);
+  if (r.status !== 204 && r.status !== 201) throw new Error("Put " + table + " failed: HTTP " + r.status + (r.body && (r.body.message || (r.body["odata.error"] && ((r.body["odata.error"].code || "") + " " + ((r.body["odata.error"].message || {}).value || "")))) ? ": " + (r.body.message || (r.body["odata.error"].code + " " + (r.body["odata.error"].message || {}).value)) : ""));
 }
 async function delEntity(cfg, table, pk, rk) {
   const path = "/" + table + "(PartitionKey='" + pk + "',RowKey='" + rk + "')";
