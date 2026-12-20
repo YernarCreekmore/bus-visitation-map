@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Bus route map demo</title>
+<title>Bus Visitation Map</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
   html,body{margin:0;padding:0;height:100%;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f1f5f9}
@@ -19,6 +19,9 @@
   .seg{display:inline-flex;border:1.5px solid #cbd5e1;border-radius:10px;overflow:hidden}
   .seg button{border:0;background:#fff;padding:6px 12px;font-size:13px;font-weight:600;cursor:pointer;color:#334155}
   .seg button.on{background:#47779f;color:#fff}
+  .fly{display:none;position:fixed;background:#fff;border:1.5px solid #cbd5e1;border-radius:10px;box-shadow:0 4px 14px rgba(0,0,0,.18);padding:4px;z-index:2000;min-width:160px}
+  .fly button{display:block;width:100%;text-align:left;border:0;background:transparent;padding:7px 10px;font-size:13px;font-weight:600;color:#334155;border-radius:7px;cursor:pointer;white-space:nowrap}
+  .fly button:hover{background:#e8eef5}
   #panel{position:absolute;top:118px;bottom:70px;left:8px;right:8px;z-index:1200;background:rgba(255,255,255,.97);border-radius:12px;box-shadow:0 2px 10px rgba(0,0,0,.22);padding:12px 14px;overflow:auto;display:none;font-size:13px;color:#0f172a}
   .whead{font-size:15px;font-weight:700;margin:10px 0 2px}
   .wsub{font-size:12px;color:#475569;margin-bottom:6px}
@@ -79,15 +82,27 @@
 <div id="map"></div>
 <div id="mapFallback">The map needs an internet connection. Open this file in Safari or Chrome with a connection and it will load.</div>
 <div class="bar" id="topbar">
-  <h1><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAATMAAAC0CAIAAAB3+FzdAAAeCklEQVR4nOydaXMjV7Ke62y1ogBuvUi6oyvH2OGwHf7/P8Mf7E8OX3uu1COJai5Yazmr42QWQHSzu9ULCRaofIKhodCtqQKJt/LkOZlvyhBCQhDEyOBPfQMEQXwAUiZBjBFSJkGMEVImQYwRUiZBjBFSJkGMEVImQYwRUiZBjBFSJkGMEVImQYwRUiZBjBFSJkGMEVImQYwRUiZBjBFSJkGMEVImQYwRUiZBjBFSJkGMEVImQYwRUiZBjBFSJkGMEVImQYwRUiZBjBFSJkGMEVImQYwRUiZBjBFSJkGMEVImQYwRUiZBjBFSJkGMEVImQYwRUiZBjBFSJkGMEVImQYwRUiZBjBFSJkGMEVImQYwRUiZBjBFSJkGMEVImQYwRUiZBjBH51DdAfCUhJC6ETrtFo7XzivM8FVUmM8UZY+ypb4/4RkiZx4oLoTfut3n7P3+ZzzemzuXrk/zvr+qLOpMiIW0eO6TMY8X7qMzbjf7H283loqtz1Vt/UeezUnEuOAnzyCFlHivOh874RrveuE1vtfGTXK5701uvBE9ImkcOKfM4wKwySRKxTSJDkljnrfXWBWO9SXyjrbbeefh7xJFDe7PHAWaVvXGOdPfXgGLm2PEhOB9WrblcdL31hRKp4opz4/yqs422PgTGEhLsM4OUOXacD5vevrlp/8c/bt8uu0yJKpN1LlMZ1zs3G22chwUuSfNZQcocO86H3vh5o9/cNG9uGiV4kYo6V0UqlGBdXOJ6/JvWhXVnF41mSeJSoSQXcLRJe0HHCClz7ISQGOetC4hx3vdBGy94whjzkH/CnySdcb/PWyXYZmJPq3RaqjKVdLZ5pJAyxw5niRJ8kssX01xbb5zXNn71NqoxJGGXYXba/b7orAs3a31SRmXOCjUt1SSXhZJSkD6PCVLm2FGCn5TKnpXG+vNJumjM7UbfrPVGW+eCCxBWQZy9dZfzbr7RSvD4Jfn5JP3pxeTHi/L706IW6qnfCvEFkDLHDucs4+KsSsNFNS3UvNGozGVrNr1dd3bVmt56zDOdt42+26ddtVmRilmpXtT5E78N4gshZR4HqeTndVYX6jtX4Gp20ZrLefvzdfNvl6t+rZMkYWyXUg5RNMAGEtQe0M7tkUHKPA4EZ0UqilTsXlm2JhW81e7NTYPnmbkSp1WaKRHgCFRbPyvVSZlWmZScSkqODFLmsSI4yxTPUyGHrq8wK9V///Hk9SwPsBs0b0yu+E8vqpfTPN+TNHEUkDKPFcaY5EzuNWNmSrya5T+9mAjOtPXzRkvOXs7yOle0MXt0kDKPmwA5JZ5nIoKzKpN1waalYklc4kpB5QbHBynzyAkxw9wvmuWcKckzyZOEVrBHDG0MEMQYIWUSxBghZRLEGCFlEsQYIWUSxBghZRLEGCFlEsQYIWUeOQwL2Z/6NoiHhioNjhsGZXrkA/T8oJhJEGOElHnc3K+bJZ4HtJp9elBdPiT+XXt1tm2G/lRF+r262Y9eBVzeUcPvXYVzxuFClK6OB1Lm0xNCsC4Y53uYfbB7nbNEcKYEz5SQ36wadHk3Ll5i7yLQ5ym5Epxc9kYFKfNwYNSyW/M7NMLzPhgXdHzR6XeViR2YqeSFEqnkHFSayuHL7v/Vd64SLxFCeO8q2vrWxEtY/87aV8AlUilSwZVkinMZVYovxu+ph+xJIGUeDoxaq85cr/TNpr9d62VrO+M647TxxvsPrWajODMlilTkSkwLeTpJz6rsvE4F5/5D2nQ+9FGQ7r2rtDA1DGV5fzWrOE8VL1NZ57IuZF2okzI9r9M6Vw8SsYkvhZT5uEBIjMvUTruNtqvWzht9s+6v1xo0Y1owWcew9sH/Bz4saGPkrAt1VqVndX+xzjIlnA/L1hg3eLQb6283+rfbNiRJ09urdX8TxalXn30VdH+fRmXKqMx1dlKmdSGrVOapwEUvp/l/B4HRpt6j0hs3b8z1qv9t3v6x7K9W3aqzBq2cY9YXnA/uk5uru00gwRkuMjMp8pTnSpSpRIeuZWuSJJmV6m/nVZGKTW9bbTvte1gh28+/CsfVLFOCKVjiTgt5Uecvp9l3J8V5nZ2UMYQ+6k+MQChmPhbWhdbY27X+dd7+ftv9Nm/fLvubTd8Zh3nbZx51wNZr8EkwLkmiAAcVZZLXuQqwQsYXe+MvFy1L2Koz/f1l6+dcxQeT+P3Xi1Tcrs08Bl77ujPfnxSnk5Qc3w8AxczHYtWZX2/bf7zd/J/fV38s+067frvHM4ym/YYfPGMJZ0wKnoRgQIMQVxPBOU689Q90won7QxClxctp9h9f1z+9qL4/LeqcHN8fF4qZj0VcZ143//bH6uerZt7o/T/6ds3gNq/zDv8VD1diqun8R7ZsvxLnQ6tdq13SJJ12jCeSs9MqJWU+NlQD9Fg0vf35uvnlqmm0fexrCc7KTJSZEI+5PdNo+8tV8/N10/SP/o4IipkPD/qjLxpzve7njTlAvsAZSyHz68RwXPkY1zTOz+FNLRrTapfCfM6HvwwBUMx8eLT116v+et332h2mohXSzgR3bhWMs32Mq+AuUa/d9bq/XvXa+se4CoGQMh8eDeeKt2ut3UE/u5LzKpOTTMpHC2UhJL31N2t9u9GkzEeFlPnwwKpPz1tjXTjMNPYQEh8SIdjZJD2bpKl8xF+rcXGhPm+0Oexz568GKfPhMZBkLhpzsM+uhynxnLHT6vGVCRNT4rujmPmYkDIfHowqiyau9w6TZ/qQ4NrytEov6iyTj1imY1xYHva589eE9mYfBg8jK60L1gcMmOvOGecPVccRfAiCs1mprAvqMWOm9X7du+17tEowQf0ojwAp82FwPmx6i+PZf52380Z35mN9Wg8PS5jkLFd8kknjwuPtAOE77YydN/rXeZvDqPkqk9SP8uCQMv8c9BxwPhhoboQC8fiN2355aLzaKfP3ebeE7Z+D3SFjieQ8laJIpXQe+ioZNGk+/LVCSKwLy9b8fNVY52cw0zpTXAkuONt9yfjPeBtQiA9/RHH1SyBl/jnoOdBou2zMqrMNKLDRruldq22rnbZeO2dsMC4qttNuc9gqGag04LniqeScJWUmcyU7Yx/v6bDp7b9drn69bcAMgXHGFHR4w8h6WWaiTEWVyTKTVSYnuSxSQXH1iyBl3oG9lAaMPyxozLlgvDc2aOebHpVpoix7B8qM+sRS9cervPkccDJ8BkNsk2QwPdD2Ea0uwS1B327uXpGC5SoqsExFmUlUZpWJKpco0UKJVHHFuRAwLVvEMKsEo57PD0LKvAOrz5Zt/Fq1ptFu09kYJLXVxmvnYTXrHWzzOB9Qui4E/9TudYIzlITgcRGL68kDrx0x/zSwqpcbjd2kdxEV3IyqTNa5rPKo27pQU/g6KVXGqefzff6KytyPjfhNjJCwXo3KhMO6dRSkW0dlmla7fTcA7MAasinBMj7kV5wx4+Ln8vDFMTgBvsyk5NwkflDm4183lbzKpBIct6aHrDuEzqAPWNh1ojJ255kwAWVOcjkr1bRMT0pVplIKjKJMUSwF/orK3I+Ni2aIkKvOttr2NgZGWM0OpyDGe7fX7Ihdy0rwMhO5Eti4WMbkSqSSL9uYfWmrD/yOpGCTPKZzcTULBgj8ICMVqkz+/VU9LaS2vtVut7bvTEzC9XYPCv8Rn2590MYvmruIioPri8F/KIbQKFeKpc9bmWG7ebOzkMN/bvq72Lhdu9qdDwCGIMEgHRIsU1JyBqnRXYKUgZkVKJOjMqHshl0u2jc3hy7eYCzGrlmZzspUQfcHRvUDXDpT/KJOX82KJIk/5K0yfVSmtr25S9ffywJ6410YWkl3/gx1Iac7cUIsxYCMZfpbL7/D1Ds+Pc9amSDLTW+v1/pm3c83+najbxu96e5iY1zKWm/84AQZwgd2MsoMNzNwj1HmKj7pJY9rLcESDicEvfXzjb5axZh6yPeIMTxX4nySnT9yXd4Hrp7EZfO0kCdVmklu4QDJgaW19fEn3BnfarvuLB4p7e+ctdptd4+haa41Dfym1F4srXJ5WqanVXpSpWfwBqtM/kV8cZ+PMvfdXHvrtXGd8b1xy87cRGVGWaI4OzDOwVwxxkDJi21UxA8ECvJTu//38p9FY27XWlt/sKofRHJWpDFhwxN/KRjU0IbDlB95cLUNIanzeAPv/SnExqhAVOZ7p00oUT0cEd89JTs9JKtJkuRKoCyhHrg/m6RTcNnMFU9hwfKMHXGfjzL33Vyv1v31sr9t9BqOHzVESL1dzSZJEldH4BM5yeMKagI7+3WupljRIqNEP3Fifv/q2F9y+GrSTIkX0+zVLEdZMsa8D51xrXEHqEDa9Z1854r7fyoYg4McXqTizKfvVWgYeIC2cPa77swus1h3tkUDXud7667X/aozl/MWvPziQ3MCgfR8ml1MsmfsiHusyrzvdx6fzX38BV+v+qt1f7XSyyYukFwIKgZDlgoOu5cMamUGb2VUZp3HqFjncrrdJ/zSPG3oyTx412KmxKtZ/mpWlNmwHetCVCYkco+uzE+/a8YSiU7WH1pje8g1OoPKtLvduHU3+FZDCYeLERWeqpveGe8FY2UWf00Xm/5mkp2vs1kRH6ZFKjCK5nCo+wyC6LEq877fOSxWzTpGyPi53LnUVanEtdZplc7KGB4n8bmrchUTRdyplxAVJWcYKr/i16qhn/hmfWhl5kq8Pilen+T51gYWque8eaTavHf5lnfNGJMiKZlIYfvnos52J1gQ9v26i7/NdWdjprCJ65FVZ3oT18C9cYuNfqOaVIoyE9NCYRR9WWcvZ3mdq2eQix6TMtFfpwfhNbCvMN/onRP5ujWdiWmeAtONSS4xNuLp9qxUJ1tl4nYOms19O3iU12q36uy6t/ZQVeww8oDVuTyfZKdVmkqO6wg88vmYF/vDYn1Y9xYOnJxxHg91P/O/xdkQXER9JveM+HALfbNV5nxQpgWTa4czYIz1Te8WTXK96t/m6gJ8JG4bc1oqqE8UmeKZFEfqV3RMykR/navtF2YgOydyyTluu8M/0xM4FouxMeWwmuW44wfHHuwBf1XYZbLeFiQcrBRIcRZjBTxuqkwKznAd0ZvD7UIFeBDAHo/Z9LbKJH8gh2isncikmBbpixr2h6w33nc6xtJla+BEWq9ai2fRV6tu0ehfrptc8bpQF5Psoh6+zuusSI/vXHS8ytxlkpg1dcYtG4OavNnEHHLdRyEoEddCSvAql2dVelKpejinhoEcDxcbP4ZxYdXGNEmDAfOjXmufVPJT+Pzt3qN1HpR5iL0fBD27tHV4JpxK8VCjFTiE0/v/bxhLcTwMlojEtS5s9fXaxXQU0tRNF/8C5sC3Gz0tFYZQyEKPYy93vMrECLBszR+L7hK+bjZ601tjPdZhnk2yaaHOJ+lplWHcSIc5kGyIkA8aGz/G4PrTmMPv/byYZi+meaaGRw9UrsZHmD9sdaC2fg47tNNSJcnjRieMpakU01IZGNmCJZardrDbRN3ebPSvt+3v8y5VvMriIxv2yfKXs3xaHMde7riU+bHJWTfrmEl22jHG8Fxxt6lzXscs6wkn4aAvznxzUMcqxrD+Ji7Vdt4iULDquoPsyu4Tn00bPW/0d/YDZycPy14sfefX3Wp3veqxXOF2oyeLbt4M+cUKxqUZ5xttF605lulm41Lm4DW8Nzmr1U4Knkl+VqX1xZBWTXNVpGJXKYKh8qnuWVt/Cw+Og8XMj9X9OKh6g5h5UGVq62/QxfPpPLtSyc/rbApmKwYyoKaP2e+iNbc4p1C7//vH5n//tipS8f50s1FW5z69MnHHtdsWi8TkfqOv1z086oKSfFqoWZGeVupskp5Psum2nPKpb3yoy8U5fMsm3u1hrgvz2+Ekdlv3g6/7YQfocHkmYqxfxHTOQOIfniSJwz64Yi+QYka6BFN5qAAzi1bDuNGwag1niQvJRrtlqya5zJXI1bh2cZ9embjjerns3tw0yyb+bqWIP+UfL8q6UBM44chTkW5rmtVofnxhe1a+bM0KbH8Oc10l+GmVnlVZmQ6n6vg6mJ64w1cIGhiwu2h0a5x1YSRniUNGKuKT/YdTr51Hr4l1P2zn/nrTvLluMsVPyvS7k/zlNB/VLu7TKBMrKnEKctPH1f+yMZ2J+REeRe5mng+1V+OQ4ns4H/BYtentrk/lACjB4XhWwVnJ3U/Gh/iDPeCNbK/rQx9/FA6aWh/y7ORb2GakvMyGV/BTd1e/yfpGx49cF1c9mrFEO4/LscEg4kk/dU+jzN64y0V3tepx4wRqlMV/el0XSkBeLjA87uqVn+Qm/xRjPTqvHsxXFlGC1YWsCzWq8bL401g2JhVPmfZ/AqzjFZyVqXw5y/VL10NdZ9PHHOr3effmuo0hFDx7X81ymT3livJw1945CVgfmn6oGvFhyBBOynTkEfI+xgWs58Z+i4Mh4wotnRbqvq+shz6s8Gj2P59gV9M/K9PDX/1z2Nbxil0lI0bRZWsgP9KNjhk61k5Ac0KQnD2Vu8LhlIn7rlBgZUJIciW+Oyl+PB9OIMcfIe/zVP0lqeQnpTqBPun913GGgj701uzAp/tOxglG0VOIDd+fFmhZih32fyw7xpIqU3Uun2T/9hDKxMpSmFg3vILZ+WFqdB6Pz+8vYSyBhjKonocHMAfbAeizBqecJMDUoOCHtuNgYXq0deF+OJaC11CEqN5dzXqfGBuM9Z+QJsyQHzraJGcfvBPv8U7izbhhmeP/tO7wqbptvoX7UXRXYwQLuoA78NYH4cOBK4cOoUysLPU+qcCrxvqMseRgNTqPx+d3WgjOciUnmZiWwx49LhCg+ZPhjwjViAdITe/Wvd1AAbe27wsCJkxLrJXdfx2rWI37VMorRXwmVtBwg1ZG9+9k11i38/Jc9+5P3WufqtvmYdmvMQohkTCLFI+jDlw5dLjVLOdJrka6N/ClfLq/BOMSWtdkCqzTlSi3LS/Vu8rEpNq+r0y76d2qM7vO797E5Md6jzUG+YeKKwLoav/MBGN1KgRYMcT/pICeqTpXVSawIeP+nUBPs8Muc2jmGPyvW+N2HXZDR8veI+Bb+k7Gw/0aI8xFD38nh1AmPofwmwNc7gB8ur8E49KsSi/qFPrus2mhSjQQElyIwQKTocMd/CcBzjwCrCGx5R+NxXZuKZeL7tebdt1b/GGKz3vAYaw+q9Lvz4qX02xWpjU0waFn9M6M896dRHl7WF27oaTGN9ou27uu9AXUMO/H88frO3laMBfFbw553UMoE59DB7jQwcATgnkDVS8QMLFbMoPxATU0Z51V6fk0O6vSaaHyVEjOcCKIsUFD++TupAU78BkDvy/4FyV4mXIO6uuMP5/okzKdZHLZmSRJoE/6A8pkIEUOoSqGSiifejHNX8/yH87KizqbljFIYihD7w8NSamDhwI2juD98MEXk3GeFKkoMjnz6gTey0l8a0MPB1a99cYZjNV7FVGjPTv5UjAXPfx1n74G6BjR1kPNV7/LqbBb8sU0/9t5+eokP59kdS5TJUKIi975RqPhDXyU/WBIZT0mbrjmVOKuBrjMBBZel5lUkr+Y5mdV+uN5CZZzNgcb5ft3hZJWsFORSn5WZT9elP/1X2bfnxRFKnBGvHF+0Zr1nl8W+lAad7fHI1iihq4d9O8UsEGgCiUu6uzFNHM+AZ+7/nLe/XLdvF12y9b08ISCbLO/XkcN7474ia+AlPk1aOdvN2YO519om3BSpvipfTnLT6Ab0Idk1Rr0tsVv1p1ZtTEN223NY7xlsKpUgmVSgCRgMTx0fuNujSphQEhdKgspXP6hxhrGYjIPbimJ5KzK5WmVnk+yKpdYQtgaqEx+dzoLejcbcL4O2/i/66fLlNj5qU/QXn0wFhTnk0xwjpH5atXPm7i+dT5AY6T54eyI94HGACnzazAwpm7V2oQlZ5PsP7yoYqicFZnirXboSBQ/oHvetm7wbgwYmvBYArO0wXcDlrK4hpTbIQJCsCqVJ5W6qPPvTvKLOptVKc4v+fQdQvxkPoTbTb9o9G/z7moVv2m0e286C1pIYpa7ux+4E4bB/M5PXXAlGbQ7Zjuh/pcfZn9/5S8X7S/Xzf97u+mMwz7yg9X3P1dImV+DAFvxkyrFQVc/nJUnVSo4a3v3x7J7u+qvVt31Ws83Gioz73aIMJ+8y+LgFRSq9QmcZSbvFfplEJRu1hrrsH+w/hx8DFL5vjhRSBwkZZ1vjbtZa9xM+m3eXq/6uObcO9LY3kwC/zucamIBEdzP+5OU8O8XSpxWGj1gX0wzzpJMiWmhXp8UzoeNdhm05h1Rxcg4IWV+DUUq/nZenk2yXPGEJb3xV6v+arm82eglNO+a7fnH/U82uDyKnZ8tBzGAIbLf1aDsSxM7OTo4Lfxt3r5dlj+9qP7+qk7l+0VwaPWQCs5Z0lt3Oe/mG60EDyEBB1dn3j3dwbwUTQNhMC6Hs7tkzw/WgZCH28GD930P2H+8lXWBK/l0Wqr/9rcZY8xYX4Nl9gF+Ec8YUubXgF2j2Omx6S1q5teb9mYzDIFHA/hhIIfg2w0VJuFf0z2nacHAVR0mODgoLUYT5N25Ikx5CDCDwPTWwQgT9bHTfD7szTLrgnV20yf7TwScvxKfC4JznuDkPGxKVODoyRlz4c6pGYsN7kaJumE2jLZ+1VmY8KXVkp+UqjXFa5df1PkklylOJXteu/GHh5T59Sxb88+b9nLZ3a573NrR7q5rGapbB+f/00rh1HQ80uTDKSIcIcYVZLKbi2td2HUSLhp9tepvBzsy15mvnGONsXGSybNJejZJL+B8NYe2nkLF6L1NdOGG4DaGTNgPh5k4mwTNmm83+mat17AuwDPMRRMXyZeLbpLJ80n2w1mpRHng7u3nBynzy8DitduN/n3R/XzV/PvV5u2y2/QWOoYZtrPhUPRJcTctZ+c9+aedNPvO5YvGnE96NEFewGQBwZIyE/IjwzE5bMliQRmC8y0nMGZrVgymEOeDMmPA/NP72Z9NsmoNGtLdrPUCdpvxMDOGULg9JTjE0ngnOGMXbdO+8Wf+14SU+WWgA8O/X23+15vFP2+apodR8CDLKpOnk/T1rECbtlmp9ifMKcHEZ3TS7DuXTzJ5UWc4s2zV2j/gEcBYkqsP781yyGBTyXfCxfmWP16Ur+P9pNjQk2FPD6x7//R+9meTnFbpd64YVrOtuVr1b2G7C23yO+PQqss6v2j1vNH/evHhfJj4HEiZXwYGzN/m7T9vmrfLXsIh5Gk11P1gxy1+VV/Vd7vvXJ4rUW9fb7WblWrVmc767bjO9+GgomxPt3kqXp/kP72ovj8t6w8VJ/z5/XxkNkmr3el2RNcfVfd2pbCaAmuAcMKXEvz70/K0+orLEqTML2S/JxPj5Itp/q8X1XenUPcDq0QwHX7gncmdN5wPQXBWqA/84gRnaHa8a/OVfDuL+qErlvF+JoX87rTYdPa20ZeL7pfr5nIRs+4ODmyOve/kaSFlfhnWhaaPy7aYvOXqAswR//WiegWlP4/neXvfG+4+HNtQ1DtrZnA5eHiPg+F+4GjETPxZn56UqkxFncvLXGKlAZZVPJWb3rFDyvwycDdSCQ7nmemP5xXOLxhDgxtU7WHMHF45jHs6tr9IDi51Z+XbZf/7ov3nTZspjhtaI3HTOy5ImV+Gkvy0SqVgdaEu6uz706LO7w2yeiI4fz/PtM4v0WT1MVeVO5c6HEYKX7KAk1KqN/hqSJlfRl2o//z9dHtGwj+Y7z0VYtgButubxWlIq9Z82o7gAVGCY0H/RZ1zlqDBHwXMr2BEH6yjIJM8q0fa3YT7qOm2sgfKgMIyKtMezKU6xm0e4/asHMtS4kihU+DnhhAcR/dKwYz3q86sOmsOPB6M+GZImc+NTPLzOn0JpQW5FD4EnNK9M4MjjgJazT43ilT8y1kZfCiUmDe60z4JCToqPBtvnr8CpMznRq7Eq2kuGJvkCmZI2mmhaI/06GCHHk9DPDJYc79bwW4H5sscnBCO0WnyrwkpkyDGCO0AEcQYIWUSxBghZRLEGCFlEsQYIWUSxBghZRLEGCFlEsQYIWUSxBghZRLEGCFlEsQYIWUSxBghZRLEGCFlEsQYIWUSxBghZRLEGCFlEsQYIWUSxBghZRLEGCFlEsQYIWUSxBghZRLEGCFlEsQYIWUSxBghZRLEGCFlEsQYIWUSxBghZRLEGCFlEsQYIWUSxBghZRLEGCFlEsQYIWUSxBghZRLEGCFlEsQYIWUSxBghZRLEGCFlEsQYIWUSxBghZRLEGPn/AQAA///r1SDadpQvIgAAAABJRU5ErkJggg==" alt="church logo" style="height:30px;width:auto;vertical-align:-8px;margin-right:8px">Bus route map &middot; demo</h1>
+  <h1><img src="data:image/png;base64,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" alt="church logo" style="height:30px;width:auto;vertical-align:-8px;margin-right:8px">Bus Visitation Map</h1>
   <div class="counts" id="counts"></div>
   <div class="row2">
-    <button class="chip" id="resetBtn" onclick="if(confirm('Wipe everything saved on this phone and start over?')){localStorage.removeItem('brm_state_v11');localStorage.removeItem('brm_state_v10');location.reload();}">Reset</button>
     <span class="seg">
       <button class="on" data-s="map" onclick="showScreen('map')">Map</button>
       <button data-s="workers" onclick="showScreen('workers')">Workers</button>
-      <button data-s="admin" onclick="showScreen('admin')">Admin</button>
+      <button data-s="admin" id="segCap" onmouseenter="segHover('flyCaptains',this)" onmouseleave="flyT('flyCaptains')" onclick="showScreen('admin')">Captains</button>
+      <button data-s="power" id="segPow" onmouseenter="segHover('flyPower',this)" onmouseleave="flyT('flyPower')" onclick="showScreen('power')">Admin</button>
     </span>
+    <div class="fly" id="flyCaptains" onmouseenter="flyK('flyCaptains')" onmouseleave="flyHide('flyCaptains')">
+      <button onclick="flyGo('admin','visits')">Visits</button>
+      <button onclick="flyGo('admin','groups')">Groups</button>
+      <button onclick="flyGo('admin','zones')">Zones</button>
+      <button onclick="flyGo('admin','keyin')">Key in</button>
+    </div>
+    <div class="fly" id="flyPower" onmouseenter="flyK('flyPower')" onmouseleave="flyHide('flyPower')">
+      <button onclick="flyGo('power','buses')">Buses</button>
+      <button onclick="flyGo('power','links')">Captain links</button>
+      <button onclick="flyGo('power','backup')">Backup &amp; reset</button>
+      <button onclick="flyGo('power','azure')">Azure sync</button>
+    </div>
     <details style="font-size:12px"><summary style="cursor:pointer">Legend</summary>
       <div class="legend">
         <div><span style="background:#16a34a"></span>All houses marked &nbsp;<span style="background:#f59e0b"></span>Some marked &nbsp;<span style="background:#fff"></span>Not started</div>
@@ -364,12 +379,28 @@ function renderChips(){
     const st=active&&color?' style="border-color:'+color+';background:'+color+';color:#fff"':'';
     return '<button class="chip'+(active?' active':'')+'"'+st+' onclick="chipClick(\''+label+'\')">'+label+'</button>';
   };
-  el.innerHTML=btn("Circle an area",tool==="circle")+(WORKER_DEMO?"":btn("Show all dots",showAllDots));
+  el.innerHTML=btn("Circle an area",tool==="circle")+(WORKER_DEMO?"":(hideDots?btn("Show dots",false):showAllDots?btn("Remove dots",true):btn("Show all dots",false)));
 }
 function chipClick(label){
   if(label==="Circle an area") setTool("circle");
-  else if(label==="Show all dots"){ showAllDots=!showAllDots; renderChips(); renderMarks(); saveState(); }
+  else if(label==="Show all dots"){ showAllDots=true; hideDots=false; renderChips(); renderMarks(); saveState(); }
+  else if(label==="Remove dots"){ hideDots=true; showAllDots=false; renderChips(); renderMarks(); saveState(); }
+  else if(label==="Show dots"){ hideDots=false; renderChips(); renderMarks(); saveState(); }
   }
+/* ---- v22: hover flyouts ---- */
+const CAN_HOVER=(function(){try{return window.matchMedia("(hover: hover)").matches;}catch(e){return true;}})();
+const _flyT={};
+function segHover(id,btn){ flyShow(id,btn); }
+function flyShow(id,btn){
+  if(!CAN_HOVER) return;
+  const f=document.getElementById(id); if(!f||!btn) return;
+  const r=btn.getBoundingClientRect();
+  f.style.left=r.left+"px"; f.style.top=(r.bottom+6)+"px"; f.style.display="block";
+}
+function flyHide(id){ const f=document.getElementById(id); if(f) f.style.display="none"; }
+function flyT(id){ _flyT[id]=setTimeout(function(){ flyHide(id); },350); }
+function flyK(id){ if(_flyT[id]){ clearTimeout(_flyT[id]); _flyT[id]=null; } }
+function flyGo(scr,tab){ flyHide("flyCaptains"); flyHide("flyPower"); showScreen(scr); if(tab){ if(scr==="admin") admSet(tab); else powSet(tab); } }
 function onZoneClick(id,ll){
 }
 
@@ -382,7 +413,9 @@ function showScreen(s){
   if(s==="map"){ p.style.display="none"; chips.style.display="flex"; }
   else{
     chips.style.display="none"; p.style.display="block";
-    p.innerHTML = s==="workers" ? workersHtml() : adminHtml();
+    if(s!=="power" && typeof busMap!=="undefined" && busMap){ try{busMap.remove();}catch(e){} busMap=null; }
+    p.innerHTML = s==="power" ? powerHtml() : (s==="workers" ? workersHtml() : adminHtml());
+    if(s==="power") setTimeout(initBusMap,60);
   }
 }
 function rerenderPanel(){ if(screen!=="map") showScreen(screen); }
@@ -402,7 +435,7 @@ function workerHtml(w){
   return h;
 }
 function workersHtml(){
-  let h='<div style="font-size:12px;color:#64748b">This week\'s areas by group. Groups and workers are set in Admin.</div>';
+  let h='<div style="font-size:12px;color:#64748b">This week\'s areas by group. Groups and workers are set in the Captains tab.</div>';
   GROUPS.forEach(function(g,gi){
     const mine=AREAS.filter(function(a){return a.group===g.name;});
     h+='<div class="whead" style="color:'+groupColor(gi)+'">'+g.name+'</div>';
@@ -419,13 +452,13 @@ function workersHtml(){
 let admTab="visits";
 function admChipsHtml(){
   const wc=wantsCounts();
-  const defs=[["visits","Visits",wc.all],["groups","Groups",GROUPS.length],["zones","Zones",zoneDoneCount()+" / "+zones.length],["keyin","Key in",""],["backup","Backup",""]];
+  const defs=[["visits","Visits",wc.all],["groups","Groups",GROUPS.length],["zones","Zones",zoneDoneCount()+" / "+zones.length],["keyin","Key in",""]];
   return defs.map(function(d){ const on=admTab===d[0]; return '<button class="cbtn" style="padding:5px 12px;font-size:13px'+(on?';border-color:#47779f;background:#47779f;color:#fff':'')+'" onclick="admSet(\''+d[0]+'\')">'+d[1]+' ('+d[2]+')</button>'; }).join("");
 }
 function admSet(t){ admTab=t; rerenderPanel(); }
 function adminHtml(){
   return '<div id="admChips" style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px">'+admChipsHtml()+'</div>'
-    +(admTab==="visits"?adminVisitsHtml():admTab==="groups"?adminGroupsHtml():admTab==="keyin"?adminKeyHtml():admTab==="backup"?adminBackupHtml():adminZonesHtml());
+    +(admTab==="visits"?adminVisitsHtml():admTab==="groups"?adminGroupsHtml():admTab==="keyin"?adminKeyHtml():adminZonesHtml());
 }
 function adminVisitsHtml(){
   const wc=wantsCounts();
@@ -447,11 +480,10 @@ function adminGroupsHtml(){
     const mine=AREAS.filter(function(a){return a.group===g.name;});
     const hs=mine.reduce(function(s,a){return s+(a.houses||0);},0);
     h+='<div class="arow"><span style="color:'+groupColor(gi)+';font-weight:700">'+escA(g.name)+'</span><span>'+mine.length+' area'+(mine.length===1?'':'s')+' &middot; &asymp;'+hs+' houses</span></div>';
-    h+='<div style="display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 6px">'+(g.members.length?g.members.map(function(mn,mi){ return '<span style="display:inline-flex;align-items:center;gap:4px;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:999px;padding:3px 6px 3px 10px;font-size:12px">'+escA(mn)+'<button style="border:0;background:#e2e8f0;color:#475569;border-radius:50%;width:18px;height:18px;font-size:11px;line-height:1;cursor:pointer" onclick="removeMember('+gi+','+mi+')">&times;</button></span>'; }).join(""):'<span style="font-size:12px;color:#64748b">no workers yet</span>')+'</div>';
+    h+='<div style="display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 6px">'+(g.members.length?g.members.map(function(mn,mi){ return '<span style="display:inline-flex;align-items:center;gap:4px;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:999px;padding:3px 6px 3px 10px;font-size:12px">'+escA(mn)+'<button style="border:0;background:#dbe7f1;color:#33638e;border-radius:999px;padding:2px 8px;font-size:10px;font-weight:700;cursor:pointer" onclick="copyWorkerLink('+gi+','+mi+')">link</button><button style="border:0;background:#e2e8f0;color:#475569;border-radius:50%;width:18px;height:18px;font-size:11px;line-height:1;cursor:pointer" onclick="removeMember('+gi+','+mi+')">&times;</button></span>'; }).join(""):'<span style="font-size:12px;color:#64748b">no workers yet</span>')+'</div>';
     h+='<div style="display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 10px"><button class="cbtn" style="padding:3px 8px;font-size:11px" onclick="addMember('+gi+')">+ Add worker</button><button class="cbtn" style="padding:3px 8px;font-size:11px" onclick="renameGroup('+gi+')">Rename</button><button class="cbtn" style="padding:3px 8px;font-size:11px" onclick="removeGroup('+gi+')">Remove group</button></div>';
   });
   h+='<button class="cbtn" style="padding:4px 10px;font-size:12px" onclick="addGroup()">+ Add group</button>';
-  h+='<div style="font-size:11px;color:#64748b;margin:10px 0 2px">Captain sign-ins and more admin roles will land here as they are built.</div>';
   h+='<div class="ahead" style="margin-top:14px">Circled areas</div>';
   h+='<div style="font-size:11px;color:#64748b;margin-bottom:6px">Every circle you drew on the Map, with who is working it. Tap a group button to assign or change it.</div>';
   if(AREAS.length){
@@ -474,7 +506,14 @@ function adminZonesHtml(){
   h+='<div class="arow"><span>Admin mode</span><b>'+(adminMode?"on":"off")+'</b></div>';
   h+='<div style="margin:2px 0 8px"><button class="cbtn" style="padding:3px 8px;font-size:11px" onclick="toggleAdminMode()">'+(adminMode?"Turn off":"Turn on")+'</button></div>';
   h+='<div style="font-size:11px;color:#64748b;margin-top:2px">Admin mode on: long-press (or right-click) a zone on the Map to mark it done, or undo that. Workers leave this off.</div>';
-  h+='<div style="font-size:11px;color:#64748b;margin-top:8px">Everything you change saves on this phone automatically. Reset wipes it all.</div>';
+  h+='<div style="font-size:11px;color:#64748b;margin-top:8px">Everything you change saves on this phone automatically.</div>';
+  if(typeof IS_CAPTAIN!=="undefined"&&IS_CAPTAIN&&!WORKER_DEMO){
+    h+='<div class="ahead" style="margin-top:14px">Reset my route</div>';
+    h+='<div style="font-size:11px;color:#64748b;margin-bottom:6px">Clears everything saved on this phone for your route and starts over. No undo. The super admin holds the full backups.</div>';
+    h+='<button class="cbtn" style="padding:9px 14px;font-size:14px;border-color:#b45309;color:#b45309" onclick="clearAllMarks()">Clear all visit marks</button>';
+    h+='<div style="height:6px"></div>';
+    h+='<button class="cbtn" style="padding:9px 14px;font-size:14px;border-color:#b91c1c;color:#b91c1c" onclick="resetAll()">Reset my route</button>';
+  }
   return h;
 }
 
@@ -554,7 +593,7 @@ const PRAYERS=[
  {t:"Follow-up visits at the apartment complex off Western.",n:2}
 ];
 function prayerHtml(){
-  let h='<div style="font-size:12px;color:#64748b">Prayer wall demo. Tap "I prayed" when you have prayed for a request.</div>';
+  let h='<div style="font-size:12px;color:#64748b">Prayer wall. Tap "I prayed" when you have prayed for a request.</div>';
   h+=PRAYERS.map((p,i)=>'<div class="pw"><div class="pt">'+p.t+'</div><div class="pc">'+p.n+' prayed</div><button'+(p._done?' class="done"':'')+' onclick="prayFor('+i+')">'+(p._done?'Prayed':'I prayed')+'</button></div>').join("");
   return h;
 }
@@ -777,8 +816,13 @@ const SAVE_KEY="brm_state_v11";
 let saveTimer=null, pinsData=[], lastAnalysis=null;
 
 /* ---- v18: zoom-gated dots, printable report, quick-key entry, backup file ---- */
-let showAllDots=false, lastDotsState=true;
-function dotsVisible(){ if(keyMode) return true; return showAllDots||map.getZoom()>=16; }
+let showAllDots=false, hideDots=false, lastDotsState=true;
+function dotsVisible(){ if(keyMode) return true; if(hideDots) return false; if(showAllDots) return true; return map.getZoom()>=16; }
+function fitAllDots(){
+  const pts=[]; Object.keys(MARKS).forEach(function(k){ const i=+k; if(MARKS[k]&&MARKS[k].st&&HOUSEPTS[i]) pts.push([HOUSEPTS[i][0],HOUSEPTS[i][1]]); });
+  if(!pts.length){ map.setView([35.482,-97.540],12); return; }
+  try{ map.fitBounds(L.latLngBounds(pts).pad(0.15)); }catch(e){}
+}
 
 /* ---- printable report: one black-and-white page per circled area ---- */
 function printArea(id,ws){
@@ -951,7 +995,8 @@ function backupObj(){
     marks:MARKS, hnum:HNUM, hzip:HZIP,
     zones:zones.map(function(z){return {f:!!z.forceDone};}),
     pray:PRAYERS.map(function(p){return {n:p.n,d:!!p._done};}),
-    areas:AREAS, anum:areaCounter, groups:GROUPS, admin:adminMode, showAll:showAllDots
+    areas:AREAS, anum:areaCounter, groups:GROUPS, admin:adminMode, showAll:showAllDots,
+    roster:(typeof ROSTER!=="undefined"?ROSTER:[]), pins:(typeof PINS!=="undefined"?PINS:{})
   };
 }
 function backupDownload(){
@@ -988,6 +1033,8 @@ function applyBackup(d){
     let mx=AREAS.reduce(function(m,a){return Math.max(m,a.id||0);},0); if(d.anum) mx=Math.max(mx,d.anum); AREAS.forEach(function(a){ if(!a.id) a.id=++mx; }); areaCounter=mx;
     if(d.admin!==undefined) adminMode=!!d.admin;
     if(d.showAll!==undefined) showAllDots=!!d.showAll;
+    if(d.roster&&typeof ROSTER!=="undefined") ROSTER=d.roster;
+    if(d.pins&&typeof PINS!=="undefined") PINS=d.pins;
     keyAreaId=null; keyMode=false; keyDate=null;
     saveState(); renderMarks(); refreshAreas(); refreshStreetLines(); refreshZones(); updateCounts(); updateProgress(); rerenderPanel();
     const nm=Object.keys(MARKS).filter(function(k){return MARKS[k]&&isHandled(+k);}).length;
@@ -1000,6 +1047,13 @@ function adminBackupHtml(){
   h+='<div style="font-size:11px;color:#64748b;margin-bottom:8px">Everything on this phone ('+AREAS.length+' areas, '+GROUPS.length+' groups, '+nm+' marked homes, visit history, signups) saved as one file. Keep a copy in your email or a folder. Importing a backup replaces what is on this phone.</div>';
   h+='<button class="cbtn" style="padding:9px 14px;font-size:14px" onclick="backupDownload()">Download backup</button>';
   h+='<div style="margin:8px 0 4px"><label class="cbtn" style="display:inline-block;cursor:pointer;padding:9px 14px;font-size:14px">Import backup<input type="file" accept=".json,application/json" style="display:none" onchange="backupRestore(this)"></label></div>';
+  if(typeof IS_CAPTAIN!=="undefined"&&IS_CAPTAIN){
+    h+='<div class="ahead" style="margin-top:16px">Reset</div>';
+    h+='<div style="font-size:11px;color:#64748b;margin-bottom:6px">Clears everything saved on this phone for your work and starts over. There is no undo, so download a backup first if you want a copy.</div>';
+    h+='<button class="cbtn" style="padding:9px 14px;font-size:14px;border-color:#b45309;color:#b45309" onclick="clearAllMarks()">Clear all visit marks</button>';
+    h+='<div style="height:6px"></div>';
+    h+='<button class="cbtn" style="padding:9px 14px;font-size:14px;border-color:#b91c1c;color:#b91c1c" onclick="resetAll()">Reset my route</button>';
+  }
   return h;
 }
 
@@ -1011,9 +1065,11 @@ function saveState(){
         marks:MARKS, hnum:HNUM, hzip:HZIP,
         zones:zones.map(function(z){return {f:!!z.forceDone};}),
         pray:PRAYERS.map(function(p){return {n:p.n,d:!!p._done};}),
-        areas:AREAS, anum:areaCounter, groups:GROUPS, admin:adminMode, showAll:showAllDots
+        areas:AREAS, anum:areaCounter, groups:GROUPS, admin:adminMode, showAll:showAllDots,
+        roster:(typeof ROSTER!=="undefined"?ROSTER:[]), pins:(typeof PINS!=="undefined"?PINS:{})
       }));
     }catch(e){}
+    if(typeof azQueue==="function") azQueue();
   },300);
 }
 function loadState(){
@@ -1034,6 +1090,8 @@ function loadState(){
     let mx=AREAS.reduce(function(m,a){return Math.max(m,a.id||0);},0); if(d.anum) mx=Math.max(mx,d.anum); AREAS.forEach(function(a){ if(!a.id) a.id=++mx; }); areaCounter=mx;
     if(d.admin!==undefined) adminMode=!!d.admin;
     if(d.showAll!==undefined) showAllDots=!!d.showAll;
+    if(d.roster&&typeof ROSTER!=="undefined") ROSTER=d.roster;
+    if(d.pins&&typeof PINS!=="undefined") PINS=d.pins;
     return true;
   }catch(e){ return false; }
 }
@@ -1195,6 +1253,122 @@ function countsText(){
   return zoneDoneCount()+" of "+t.zones+" zones green &middot; "+t.done+"/"+t.tot+" houses marked ("+Math.round(100*t.done/Math.max(1,t.tot))+"%)";
 }
 function refreshZones(){ zones.forEach(function(z){ const poly=zoneLayers[z.id]; if(poly) poly.setStyle(styleFor(z)); }); }
+
+/* ---- v21: all-bus super admin view + captain links ---- */
+let busMap=null, busOutline=null;
+function busesHtml(){
+  let h='<div class="ahead" style="margin-top:0">All buses</div>';
+  h+='<div style="font-size:11px;color:#64748b;margin-bottom:6px">Rough territory outlines read from the 2026 print map. Tap a bus on the map or a chip below to open its area on the Map tab. Colors are placeholders until the official list lands.</div>';
+  h+='<div id="busmap" style="height:58vh;min-height:340px;border:1.5px solid #cbd5e1;border-radius:12px;background:#eef2f7"></div>';
+  h+='<div style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 4px">';
+  Object.keys(BUS_TERR).sort(function(a,b){return (+a)-(+b);}).forEach(function(bn){
+    const c=BUS_COLORS[bn]||"#888888"; const hi=(+bn)===8;
+    h+='<button class="cbtn" style="padding:4px 10px;font-size:12px;border-color:'+c+';color:'+(hi?'#fff':c)+';background:'+(hi?c:'#fff')+';font-weight:700" onclick="focusBusNum('+bn+',true)">Bus '+bn+'</button>';
+  });
+  h+='</div>';
+  return h;
+}
+function initBusMap(){
+  const el=document.getElementById("busmap"); if(!el) return;
+  if(busMap){ try{busMap.remove();}catch(e){} busMap=null; }
+  if(!window.L) return;
+  busMap=L.map("busmap",{zoomControl:true});
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"&copy; OpenStreetMap contributors"}).addTo(busMap);
+  let all=null;
+  Object.keys(BUS_TERR).forEach(function(bn){
+    const c=BUS_COLORS[bn]||"#888888"; const hi=(+bn)===8;
+    BUS_TERR[bn].forEach(function(ring){
+      const latlngs=ring.map(function(p){return [p[0],p[1]];});
+      const pl=L.polygon(latlngs,{color:c,weight:hi?5:3,fillColor:c,fillOpacity:hi?0.22:0.10});
+      pl.bindTooltip("Bus "+bn,{sticky:true});
+      pl.on("click",function(){ focusBusNum(bn,true); });
+      pl.addTo(busMap);
+      const b=pl.getBounds(); all=all?all.extend(b):b;
+    });
+  });
+  if(all) busMap.fitBounds(all.pad(0.12));
+  setTimeout(function(){ try{busMap.invalidateSize();}catch(e){} },80);
+}
+function busTerrBounds(n){
+  const t=BUS_TERR[n]; if(!t) return null; let b=null;
+  t.forEach(function(ring){ ring.forEach(function(p){ const ll=L.latLng(p[0],p[1]); b=b?b.extend(ll):L.latLngBounds(ll,ll); }); });
+  return b;
+}
+function focusBusNum(n,goMap){
+  if(goMap) showScreen("map");
+  const b=busTerrBounds(n); if(!b||!map) return;
+  try{ if(busOutline){ map.removeLayer(busOutline); busOutline=null; } }catch(e){}
+  try{
+    busOutline=L.layerGroup(BUS_TERR[n].map(function(r){
+      return L.polygon(r.map(function(p){return [p[0],p[1]];}),{color:BUS_COLORS[n]||"#47779f",weight:4,dashArray:"6 6",fill:false,interactive:false});
+    })).addTo(map);
+  }catch(e){}
+  map.fitBounds(b.pad(0.12));
+}
+function copyBusLink(q){
+  const url=location.origin+location.pathname+q;
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(url).then(function(){ alert("Copied: "+url); },function(){ window.prompt("Copy this link:",url); });
+  } else window.prompt("Copy this link:",url);
+}
+
+/* ---- v22: super-admin power screen (Buses / Captain links / Backup & reset) ---- */
+let powTab="buses";
+function powSet(t){ powTab=t; rerenderPanel(); }
+function powerHtml(){
+  const defs=[["buses","Buses"],["links","Captain links"],["backup","Backup &amp; reset"],["azure","Azure sync"]];
+  let h='<div id="powChips" style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px">'+defs.map(function(dfx){ const on=powTab===dfx[0]; return '<button class="cbtn" style="padding:5px 12px;font-size:13px'+(on?';border-color:#47779f;background:#47779f;color:#fff':'')+'" onclick="powSet(\''+dfx[0]+'\')">'+dfx[1]+'</button>'; }).join("")+'</div>';
+  h+= powTab==="links" ? powerLinksHtml() : powTab==="backup" ? powerBackupHtml() : powTab==="azure" ? azurePowerHtml() : busesHtml();
+  return h;
+}
+function powerLinksHtml(){
+  let h='<div class="ahead" style="margin-top:0">Captain links</div>';
+  h+='<div style="font-size:11px;color:#64748b;margin-bottom:8px">Give each captain a 6-digit PIN, then send them their link and the PIN as two separate texts. They type the PIN once on their phone and the app stays signed in there until you send a new link. Set a new PIN any time to ask for a fresh sign-in.</div>';
+  Object.keys(BUS_TERR).sort(function(a,b){return (+a)-(+b);}).forEach(function(bn){
+    const c=BUS_COLORS[bn]||"#888888";
+    const pin=(PINS&&PINS[bn])||"";
+    const q="?bus="+bn+(pin?"&p="+pinHash(bn,pin):"")+(azEnabled()?"&az="+encodeURIComponent(btoa(JSON.stringify(AZ.cfg))):"");
+    const link=location.origin+location.pathname+q;
+    h+='<div class="pw" style="margin:6px 0">';
+    h+='<div style="display:flex;align-items:center;gap:8px"><span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:'+c+';flex:0 0 12px"></span><b style="font-size:13px">Bus '+bn+'</b></div>';
+    h+='<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0 2px"><input id="pinIn'+bn+'" inputmode="numeric" maxlength="6" value="'+escA(pin)+'" placeholder="6-digit PIN" style="width:120px;padding:5px 8px;border:1.5px solid #cbd5e1;border-radius:8px;font-size:13px;text-align:center;letter-spacing:2px"><button class="cbtn" style="padding:4px 10px;font-size:11px" onclick="saveBusPin(\''+bn+'\')">Save PIN</button></div>';
+    h+='<div style="font-size:11px;color:#64748b;word-break:break-all;margin:4px 0">'+link+'</div>';
+    h+='<div style="display:flex;gap:6px;flex-wrap:wrap;margin:4px 0"><button class="cbtn" style="padding:3px 8px;font-size:11px" onclick="copyBusLink(\''+q+'\')">Copy captain link</button><button class="cbtn" style="padding:3px 8px;font-size:11px" onclick="window.open(location.origin+location.pathname+\''+q+'\',\'_blank\')">Open</button></div>';
+    h+='<div style="font-size:11px;color:'+(pin?"#166534":"#94a3b8")+'">'+(pin?"PIN "+pin+" - text this to the captain separately, never with the link.":"No PIN yet: this link opens without a sign-in.")+'</div>';
+    h+='</div>';
+  });
+  return h;
+}
+function saveBusPin(bn){
+  const el=document.getElementById("pinIn"+bn); if(!el) return;
+  const v=(el.value||"").replace(/[^0-9]/g,"");
+  if(v&&v.length!==6){ alert("The PIN must be 6 digits."); return; }
+  if(v) PINS[bn]=v; else delete PINS[bn];
+  saveState(); rerenderPanel();
+}
+function powerBackupHtml(){
+  let h=adminBackupHtml();
+  h+='<div class="ahead" style="margin-top:16px">Reset</div>';
+  h+='<div style="font-size:11px;color:#64748b;margin-bottom:6px">Wipes everything saved on this phone and starts the map over. There is no undo, so download a backup first if you want a copy.</div>';
+  h+='<div class="ahead" style="margin-top:16px">Clear visit marks</div>';
+  h+='<div style="font-size:11px;color:#64748b;margin-bottom:6px">Wipes every visit mark on this device but keeps your areas, groups, workers, and PINs. Use this to start a fresh route week.</div>';
+  h+='<button class="cbtn" style="padding:9px 14px;font-size:14px;border-color:#b45309;color:#b45309" onclick="clearAllMarks()">Clear all visit marks</button>';
+  h+='<button class="cbtn" style="padding:9px 14px;font-size:14px;border-color:#b91c1c;color:#b91c1c" onclick="resetAll()">Reset everything</button>';
+  return h;
+}
+function resetAll(){
+  if(confirm("Reset everything saved on this phone and start over? This cannot be undone.")){
+    try{ localStorage.removeItem("brm_state_v11"); }catch(e){}
+    try{ localStorage.removeItem("brm_state_v10"); }catch(e){}
+    location.reload();
+  }
+}
+function clearAllMarks(){
+  if(!confirm("Clear every visit mark on this device? Your areas, groups, workers, and PINs stay.")) return;
+  Object.keys(MARKS).forEach(function(k){ delete MARKS[k]; });
+  saveState(); renderMarks(); try{ rerenderPanel(); }catch(e){}
+  alert("Visit marks cleared on this device. Use Sync now in the Azure sync panel to clear them everywhere.");
+}
 function renderMarks(){
   const vis=dotsVisible(); lastDotsState=vis;
   if(!vis){ if(markLayer){ map.removeLayer(markLayer); markLayer=null; } return; }
@@ -1236,7 +1410,7 @@ function markPopupHtml(i){
   if(m&&m.log&&m.log.length){
     const shown=m.log.slice(-3).reverse();
     h+='<div style="font-size:11px;color:#64748b;margin:8px 0 2px">Visit history</div>';
-    h+=shown.map(function(e){ return '<div style="font-size:12px;color:#334155">'+fmtDate(e.d)+' &middot; '+(e.k?'keyed in &middot; ':'')+(MARK_STYLE[e.o]?MARK_STYLE[e.o].label:e.o)+'</div>'; }).join("");
+    h+=shown.map(function(e){ return '<div style="font-size:12px;color:#334155">'+fmtDate(e.d)+' &middot; '+(e.k?'keyed in &middot; ':'')+(MARK_STYLE[e.o]?MARK_STYLE[e.o].label:e.o)+(e.who?' &middot; '+escA(e.who):'')+'</div>'; }).join("");
     if(m.log.length>3) h+='<div style="font-size:11px;color:#94a3b8">+'+(m.log.length-3)+' earlier</div>';
   }
   if(m&&m.note) h+='<div class="note">'+m.note+'</div>';
@@ -1285,14 +1459,14 @@ function setMark(i,st){
     MARKS[i].st=st;
     if(!MARKS[i].log) MARKS[i].log=[];
     const last=MARKS[i].log[MARKS[i].log.length-1];
-    if(!(last&&last.o===st&&last.d===ed)) MARKS[i].log.push({d:ed,o:st,k:keyMode?1:undefined});
+    if(!(last&&last.o===st&&last.d===ed)) MARKS[i].log.push({d:ed,o:st,k:keyMode?1:undefined,who:(typeof CURRENT_WHO!=="undefined"&&CURRENT_WHO)?CURRENT_WHO:undefined,t:Date.now()});
   } else { if(MARKS[i]) MARKS[i].st=null; }
   renderMarks(); refreshZones(); updateProgress(); updateCounts(); saveState();
   openMarkPopup(i);
 }
 function markNote(i){
   const t=prompt("Note for this house:",(MARKS[i]&&MARKS[i].note)||"");
-  if(t!==null){ if(!MARKS[i]){ MARKS[i]={st:"note",log:[]}; MARKS[i].log.push({d:todayISO(),o:"note"}); } MARKS[i].note=t; renderMarks(); refreshZones(); updateProgress(); saveState(); }
+  if(t!==null){ if(!MARKS[i]){ MARKS[i]={st:"note",log:[]}; MARKS[i].log.push({d:todayISO(),o:"note",who:(typeof CURRENT_WHO!=="undefined"&&CURRENT_WHO)?CURRENT_WHO:undefined,t:Date.now()}); } MARKS[i].note=t; renderMarks(); refreshZones(); updateProgress(); saveState(); }
 }
 /* ---- v11: dated visit history, signup form, wants list, timeline ---- */
 function todayISO(){ const d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
@@ -1361,8 +1535,23 @@ function copyForApp(i){
   if(navigator.clipboard&&navigator.clipboard.writeText){ try{ navigator.clipboard.writeText(t); }catch(e){} }
   alert("Copy this into the bus app:\n\n"+t);
 }
-function addMember(gi){ const g=GROUPS[gi]; const n=prompt("Worker name to add to "+g.name+":",""); if(n&&n.trim()){ g.members.push(n.trim()); saveState(); rerenderPanel(); } }
-function removeMember(gi,mi){ GROUPS[gi].members.splice(mi,1); saveState(); rerenderPanel(); }
+function addMember(gi){
+  const g=GROUPS[gi]; const n=prompt("Worker name to add to "+g.name+":","");
+  if(n&&n.trim()){
+    const name=n.trim(); g.members.push(name);
+    const e=rosterEnsure(name);
+    saveState(); rerenderPanel();
+    const url=location.origin+location.pathname+"?bus="+BUS_NUM+"&w="+e.id+(azEnabled()?"&az="+encodeURIComponent(btoa(JSON.stringify(AZ.cfg))):"");
+    alert(name+" is in "+g.name+".\n\nTheir private link (opens with no sign-in):\n\n"+url+"\n\nText it to them. Copy it again any time with the link button beside their name.");
+  }
+}
+function removeMember(gi,mi){
+  const g=GROUPS[gi]; const name=g.members[mi]; if(!name) return;
+  if(!confirm("Remove "+name+" from "+g.name+"?")) return;
+  g.members.splice(mi,1);
+  const e=rosterByName(name); if(e) e.active=false;
+  saveState(); rerenderPanel();
+}
 function firstWantDate(m){
   let fd="";
   (m.log||[]).forEach(function(e){ if(e&&e.o==="wants_to_come"&&e.d&&(!fd||e.d<fd)) fd=e.d; });
@@ -1416,13 +1605,13 @@ function timelineHtml(){
   const items=[];
   Object.keys(MARKS).forEach(function(k){
     const m=MARKS[k]; if(!m||!m.log||!m.log.length) return; const i=+k;
-    m.log.forEach(function(e){ if(!e||!e.o) return; if(!tlAll&&!e.d) return; if(!tlAll&&e.d<cut) return; if(tlFilter!=="all"&&e.o!==tlFilter) return; items.push({d:e.d,o:e.o,i:i,k:e.k}); });
+    m.log.forEach(function(e){ if(!e||!e.o) return; if(!tlAll&&!e.d) return; if(!tlAll&&e.d<cut) return; if(tlFilter!=="all"&&e.o!==tlFilter) return; items.push({d:e.d,o:e.o,i:i,k:e.k,who:e.who}); });
   });
   if(!items.length) return '<div style="font-size:12px;color:#64748b">No visits recorded this week yet. Every mark saves with its date automatically.</div>';
   items.sort(function(a,b){ const A=a.d||"0000",B=b.d||"0000"; return A<B?1:(A>B?-1:0); });
   return items.map(function(e){
     const nm=(e.o==="wants_to_come"&&MARKS[e.i].sg&&MARKS[e.i].sg.n)?" &middot; "+escA(MARKS[e.i].sg.n):"";
-    return '<div class="arow"><span>'+fmtDate(e.d)+'</span><span>'+(e.k?'keyed in &middot; ':'')+(MARK_STYLE[e.o]?MARK_STYLE[e.o].label:e.o)+'</span></div>'
+    return '<div class="arow"><span>'+fmtDate(e.d)+'</span><span>'+(e.k?'keyed in &middot; ':'')+(MARK_STYLE[e.o]?MARK_STYLE[e.o].label:e.o)+(e.who?' &middot; '+escA(e.who):'')+'</span></div>'
       +'<div style="font-size:11px;color:#64748b">'+houseAddr(e.i)+nm+'</div>';
   }).join("");
 }
@@ -1477,7 +1666,7 @@ function showTips(){
     (WORKER_DEMO?'<div style="margin:5px 0"><b>Find your area:</b> tap an area label on the map to see its homes and progress.</div>':'<div style="margin:5px 0"><b>Circle an area:</b> tap the button, then tap two opposite corners. The rectangle saves itself. Odd-shaped area? Undo right after and tap each corner.</div>')+
     (WORKER_DEMO?'<div style="margin:5px 0"><b>Your areas:</b> the colored outlines are your group\'s areas. Tap an area label to see its homes and progress.</div>'
     :'<div style="margin:5px 0"><b>Workers:</b> the Workers tab shows only your group\'s areas. Workers leave Admin mode off.</div>'+
-    '<div style="margin:5px 0"><b>Admin tab:</b> groups, the zone tracker, the wants-to-come list, and a backup of your data.</div>')+
+    '<div style="margin:5px 0"><b>Captains tab:</b> visits, groups, zones and key in. Super-admin <b>Admin tab:</b> every bus, captain links, backup, Azure sync and reset.</div>')+
     '<div style="margin:5px 0"><b>Saves itself:</b> everything you change is stored on this phone automatically.</div>'+
     '<div style="margin-top:10px"><button class="cbtn dark" onclick="tipsDone()">Got it, let\'s go</button></div></div>';
 }
@@ -1487,21 +1676,226 @@ function tipsDone(){
 }
 
 const WORKER_DEMO=(function(){try{return new URLSearchParams(location.search).get("worker")==="1";}catch(e){return false;}})();
+const URLQ=(function(){try{return new URLSearchParams(location.search);}catch(e){return new URLSearchParams("");}})();
+const BUS_NUM=(function(){const v=parseInt(URLQ.get("bus"),10);return isNaN(v)||v<=0?0:v;})();
+const IS_CAPTAIN=BUS_NUM>0;
+const IS_SUPER=!IS_CAPTAIN&&!WORKER_DEMO;
+/* ---- v23: captain PIN sign-in, worker links, Azure sync ---- */
+const WORKER_ID=(function(){try{return URLQ.get("w")||"";}catch(e){return "";}})();
+const LINK_PIN=(function(){try{return URLQ.get("p")||"";}catch(e){return "";}})();
+let PINS=(function(){try{return JSON.parse(localStorage.getItem("brm_pins")||"{}")||{};}catch(e){return{};}})();
+let ROSTER=(function(){try{return JSON.parse(localStorage.getItem("brm_roster")||"[]")||[];}catch(e){return [];}})();
+let AUTH=(function(){try{return JSON.parse(localStorage.getItem("brm_auth")||"{}")||{};}catch(e){return{};}})();
+let WORKER_NAME="Worker";
+let CURRENT_WHO=WORKER_ID?"Worker":(IS_CAPTAIN?"Captain":"");
+let AZCfg=null;
+try{ const azIn=URLQ.get("az"); if(azIn){ const c=JSON.parse(atob(decodeURIComponent(azIn))); if(c&&c.url){ AZCfg=c; } } }catch(e){}
+const AZ={ cfg:(function(){try{return JSON.parse(localStorage.getItem("brm_azure")||"null");}catch(e){return null;}})(), timer:null, busy:false };
+if(AZCfg&&AZCfg.url){ AZ.cfg=AZCfg; try{ localStorage.setItem("brm_azure",JSON.stringify(AZCfg)); }catch(e){} }
+function pinHash(bus,pin){ let h=5381; const s=String(bus)+":"+String(pin); for(let i=0;i<s.length;i++){ h=((h<<5)+h+s.charCodeAt(i))>>>0; } return ("0000000"+h.toString(16)).slice(-8); }
+function authNeeded(){
+  if(!IS_CAPTAIN||WORKER_ID) return false;
+  const a=AUTH[BUS_NUM];
+  if(LINK_PIN) return !(a&&a.k===LINK_PIN&&a.ok);
+  return !!(a&&a.k);
+}
+function showPinGate(){
+  let ov=document.getElementById("pinGate");
+  if(!ov){ ov=document.createElement("div"); ov.id="pinGate"; ov.style.cssText="position:fixed;inset:0;z-index:7000;background:#f1f5f9;display:flex;align-items:center;justify-content:center;padding:20px"; document.body.appendChild(ov); }
+  ov.innerHTML='<div style="background:#fff;border:1.5px solid #cbd5e1;border-radius:16px;box-shadow:0 8px 30px rgba(0,0,0,.18);max-width:360px;width:100%;padding:22px;text-align:center">'+
+    '<div style="font-weight:800;font-size:17px;color:#47779f">Bus '+BUS_NUM+' captain sign-in</div>'+
+    '<div style="font-size:12.5px;color:#475569;margin:6px 0 12px">Enter the 6-digit PIN your church leader texted you. You only do this once on this phone.</div>'+
+    '<input id="pinGateIn" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" style="width:180px;text-align:center;font-size:24px;letter-spacing:8px;padding:8px;border:1.5px solid #cbd5e1;border-radius:10px">'+
+    '<div id="pinGateMsg" style="font-size:12px;color:#b91c1c;min-height:16px;margin-top:6px"></div>'+
+    '<button class="cbtn dark" style="padding:9px 22px;font-size:14px;margin-top:4px" onclick="pinGateTry()">Sign in</button>'+
+    '<div style="margin-top:12px;font-size:11px;color:#94a3b8"><a href="'+location.pathname+'" style="color:#94a3b8">Super admin? Use your admin link</a></div>'+
+  '</div>';
+  const inp=document.getElementById("pinGateIn");
+  inp.addEventListener("keydown",function(e){ if(e.key==="Enter") pinGateTry(); });
+  setTimeout(function(){ try{inp.focus();}catch(e){} },200);
+}
+function pinGateTry(){
+  const inp=document.getElementById("pinGateIn"); if(!inp) return;
+  const v=(inp.value||"").replace(/[^0-9]/g,"");
+  const msg=document.getElementById("pinGateMsg");
+  const want=LINK_PIN||(AUTH[BUS_NUM]&&AUTH[BUS_NUM].k);
+  if(!want){ pinGatePass(); return; }
+  if(pinHash(String(BUS_NUM),v)===want){
+    AUTH[BUS_NUM]={k:want,ok:true};
+    try{ localStorage.setItem("brm_auth",JSON.stringify(AUTH)); }catch(e){}
+    pinGatePass();
+  } else { if(msg) msg.textContent="That PIN does not match. Try again."; inp.value=""; try{inp.focus();}catch(e){} }
+}
+function pinGatePass(){ const o=document.getElementById("pinGate"); if(o&&o.parentNode) o.parentNode.removeChild(o); }
+function workerModeUi(){
+  try{
+    document.querySelectorAll(".seg button[data-s='workers'],.seg button[data-s='admin'],.seg button[data-s='power']").forEach(function(b){ b.remove(); });
+    const seg=document.querySelector(".seg");
+    if(seg&&seg.parentNode){
+      const w=document.createElement("span"); w.id="workerChip";
+      w.style.cssText="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:#47779f;white-space:nowrap";
+      w.innerHTML="Bus "+BUS_NUM+" &middot; "+escA(WORKER_NAME)+" &middot; <a href=\""+location.pathname+"\" style=\"color:#47779f\">Exit</a>";
+      seg.parentNode.insertBefore(w,seg.nextSibling);
+    }
+  }catch(e){}
+}
+function updateWorkerChip(){ const c=document.getElementById("workerChip"); if(c) c.innerHTML="Bus "+BUS_NUM+" &middot; "+escA(WORKER_NAME)+" &middot; <a href=\""+location.pathname+"\" style=\"color:#47779f\">Exit</a>"; }
+function rosterByName(name){ const q=String(name).toLowerCase(); return ROSTER.find(function(r){ return r.n&&String(r.n).toLowerCase()===q; }); }
+function rosterEnsure(name){ let e=rosterByName(name); if(!e){ e={id:"w"+Math.random().toString(36).slice(2,8),n:name,active:true}; ROSTER.push(e); saveState(); } return e; }
+function copyWorkerLink(gi,mi){
+  const g=GROUPS[gi]; const name=g&&g.members[mi]; if(!name) return;
+  const e=rosterEnsure(name);
+  const url=location.origin+location.pathname+"?bus="+BUS_NUM+"&w="+e.id+(azEnabled()?"&az="+encodeURIComponent(btoa(JSON.stringify(AZ.cfg))):"");
+  if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(url).then(function(){ alert("Link for "+name+" copied. Text it to them. Everything they mark is tagged with their name."); },function(){ window.prompt("Copy this link for "+name+":",url); }); }
+  else window.prompt("Copy this link for "+name+":",url);
+}
+/* ---- Azure sync client ---- */
+function azEnabled(){ return !!(AZ.cfg&&AZ.cfg.url); }
+function azStamp(){ try{ return JSON.parse(localStorage.getItem("brm_sync")||"{}")||{}; }catch(e){ return {}; } }
+function azSetStamp(v){ try{ localStorage.setItem("brm_sync",JSON.stringify(v)); }catch(e){} }
+function azSaveCfg(){
+  const u=(document.getElementById("azUrl")||{}).value||""; const k=(document.getElementById("azKey")||{}).value||"";
+  AZ.cfg={url:u.trim().replace(/\/+$/,""), key:k.trim()};
+  try{ localStorage.setItem("brm_azure",JSON.stringify(AZ.cfg)); }catch(e){}
+  azRenderStatus(); rerenderPanel();
+}
+function azPost(payload,cb){
+  if(!azEnabled()){ if(cb)cb({error:"not set up"}); return; }
+  let url=AZ.cfg.url;
+  if(AZ.cfg.key){ url+=(url.indexOf("?")>=0?"&":"?")+"code="+encodeURIComponent(AZ.cfg.key); }
+  try{
+    fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)})
+      .then(function(r){ return r.text(); })
+      .then(function(tx){ let d=null; try{ d=JSON.parse(tx); }catch(e){} if(!d) d={error:"bad response"}; if(cb)cb(d); })
+      .catch(function(e){ if(cb)cb({error:String(e&&e.message||e)}); });
+  }catch(e){ if(cb)cb({error:String(e)}); }
+}
+function azTest(){ azRenderStatus("Testing the connection..."); azPost({action:"ping"},function(d){ azRenderStatus(d&&d.ok?"Connected. The Azure side answered.":"Could not connect: "+(((d&&(d.error||d.msg))||"no answer")+"")); }); }
+function azMarkRows(){
+  const rows=[];
+  Object.keys(MARKS).forEach(function(k){ const m=MARKS[k]; if(!m) return; rows.push({i:+k, st:m.st||"", log:m.log||[], note:m.note||"", hn:HNUM[k]||"", hz:HZIP[k]||"", sg:m.sg||null}); });
+  return rows;
+}
+function azQueue(){ if(!azEnabled()) return; if(AZ.timer) clearTimeout(AZ.timer); AZ.timer=setTimeout(function(){ AZ.timer=null; azPush(function(){}); },8000); }
+function azPush(cb){
+  if(!azEnabled()){ if(cb)cb({error:"not set up"}); return; }
+  if(AZ.busy){ if(cb)cb({error:"busy"}); return; }
+  AZ.busy=true;
+  azPost({action:"push",bus:(typeof IS_CAPTAIN!=="undefined"&&IS_CAPTAIN)?BUS_NUM:0,rows:azMarkRows()},function(d){
+    AZ.busy=false;
+    if(d&&d.ok){ const s=azStamp(); s.last=Date.now(); azSetStamp(s); }
+    if(cb)cb(d||{});
+    azRenderStatus();
+  });
+}
+function azMergeMark(m,r){
+  let changed=false;
+  const logs=r.log||[];
+  const have={};
+  (m.log||[]).forEach(function(e){ have[(e.d||"")+"|"+(e.o||"")+"|"+(e.t||0)+"|"+(e.who||"")]=1; });
+  logs.forEach(function(e){ const key=(e.d||"")+"|"+(e.o||"")+"|"+(e.t||0)+"|"+(e.who||""); if(!have[key]){ m.log=m.log||[]; m.log.push(e); changed=true; } });
+  let best=null;
+  (m.log||[]).forEach(function(e){ if(!best||((e.t||0)>(best.t||0))) best=e; });
+  if(best&&best.o&&m.st!==best.o){ m.st=best.o; changed=true; }
+  if(!m.st&&r.st&&r.st!==m.st){ m.st=r.st; changed=true; }
+  if(r.note&&!m.note){ m.note=r.note; changed=true; }
+  if(r.hn&&!HNUM[String(r.i)]){ HNUM[String(r.i)]=r.hn; changed=true; }
+  if(r.hz&&!HZIP[String(r.i)]){ HZIP[String(r.i)]=r.hz; changed=true; }
+  if(r.sg&&!m.sg){ m.sg=r.sg; changed=true; }
+  return changed;
+}
+function azPull(cb){
+  if(!azEnabled()){ if(cb)cb(false); return; }
+  azPost({action:"pull",bus:(typeof IS_CAPTAIN!=="undefined"&&IS_CAPTAIN)?BUS_NUM:0},function(d){
+    if(d&&d.ok){
+      let changed=false;
+      (d.rows||[]).forEach(function(r){ const k=String(r.i); const m=MARKS[k]||{}; if(azMergeMark(m,r)){ MARKS[k]=m; changed=true; } });
+      if(d.roster&&d.roster.length){
+        ROSTER=d.roster; try{ localStorage.setItem("brm_roster",JSON.stringify(ROSTER)); }catch(e){}
+        changed=true;
+        if(WORKER_ID){ const e=ROSTER.find(function(x){return x.id===WORKER_ID&&x.n;}); if(e&&e.n&&e.n!==WORKER_NAME){ WORKER_NAME=e.n; CURRENT_WHO=WORKER_NAME; updateWorkerChip(); } }
+      }
+      if(changed){
+        saveState();
+        try{ renderMarks(); refreshZones(); refreshAreas(); refreshStreetLines(); updateCounts(); updateProgress(); }catch(e){}
+        if(screen!=="map") rerenderPanel();
+      }
+      if(cb)cb(true);
+    } else { if(cb)cb(false); }
+  });
+}
+function azSyncNow(){
+  azRenderStatus("Syncing...");
+  azPush(function(p){
+    azPull(function(g){
+      if(p&&p.error==="busy"){ azRenderStatus("Still sending the last change; try again in a moment."); return; }
+      if(p&&p.ok&&g){ azRenderStatus("Synced: pushed and pulled."); }
+      else if(p&&p.ok){ azRenderStatus("Pushed, but the pull did not answer."); }
+      else { azRenderStatus("Push did not go through"+(p&&p.error?": "+p.error:".")); }
+    });
+  });
+}
+function azRenderStatus(extra){
+  const el=document.getElementById("azStatus"); if(!el) return;
+  const s=azStamp();
+  el.textContent=azEnabled()? ("Last sync: "+(s.last?new Date(s.last).toLocaleString():"never yet")) : "Not set up yet";
+  const m=document.getElementById("azMsg"); if(m) m.textContent=extra||"";
+}
+function azurePowerHtml(){
+  const c=AZ.cfg||{};
+  let h='<div class="ahead" style="margin-top:0">Azure sync</div>';
+  h+='<div style="font-size:11px;color:#64748b;margin-bottom:8px">Connects this app to the visits table in your Azure storage account through a tiny go-between function. Once it is set up, marks made on any phone flow into the table and every phone pulls the latest. Until then everything still saves on each phone, as it does now.</div>';
+  h+='<div style="display:flex;flex-direction:column;gap:6px;max-width:520px">';
+  h+='<input id="azUrl" style="padding:8px 10px;border:1.5px solid #cbd5e1;border-radius:10px;font-size:13px" placeholder="Function URL (https://....azurewebsites.net/api/visits)" value="'+escA(c.url||"")+'">';
+  h+='<input id="azKey" type="password" style="padding:8px 10px;border:1.5px solid #cbd5e1;border-radius:10px;font-size:13px" placeholder="Function key" value="'+escA(c.key||"")+'">';
+  h+='</div>';
+  h+='<div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0"><button class="cbtn" style="padding:7px 14px" onclick="azSaveCfg()">Save</button><button class="cbtn" style="padding:7px 14px" onclick="azTest()">Test connection</button><button class="cbtn" style="padding:7px 14px" onclick="azSyncNow()">Sync now</button></div>';
+  h+='<div id="azStatus" style="font-size:12px;color:#334155;margin:4px 0"></div>';
+  h+='<div id="azMsg" style="font-size:12px;color:#64748b;margin:2px 0"></div>';
+  h+='<div style="font-size:11px;color:#94a3b8;margin-top:8px">Setup: create a Function App in the Azure portal, add one HTTP-trigger function, paste the visits-api code from the repo, give it your storage connection string and an admin key, allow this site in CORS, then paste its URL and key here.</div>';
+  h+='<div class="ahead" style="margin-top:14px">What syncs</div>';
+  h+='<div style="font-size:11px;color:#64748b">House marks, visit history, notes, house numbers, signups, and the worker roster. Pulls happen when the app opens; pushes go out within a few seconds of any change.</div>';
+  setTimeout(azRenderStatus,80);
+  return h;
+}
+const BUS_TERR={"1":[[[35.401966,-97.533474],[35.401686,-97.472796],[35.372553,-97.475428],[35.372833,-97.536106]]],"2":[[[35.478363,-97.510018],[35.478242,-97.483816],[35.457607,-97.485680],[35.457728,-97.511882]]],"3":[[[35.442132,-97.553300],[35.442017,-97.528477],[35.428665,-97.529683],[35.428779,-97.554506]]],"5":[[[35.457670,-97.499471],[35.457524,-97.467753],[35.423536,-97.470823],[35.423682,-97.502541]]],"6":[[[35.382455,-97.515922],[35.382264,-97.474551],[35.367698,-97.475866],[35.367889,-97.517238]],[[35.367889,-97.517238],[35.367698,-97.475866],[35.320357,-97.480142],[35.320548,-97.521514]]],"8":[[[35.478631,-97.567938],[35.478363,-97.510018],[35.458941,-97.511773],[35.459209,-97.569693]]],"10":[[[35.444439,-97.526879],[35.444324,-97.502056],[35.427330,-97.503591],[35.427445,-97.528414]]],"11":[[[35.414833,-97.532312],[35.414553,-97.471634],[35.401686,-97.472796],[35.401966,-97.533474]]],"12":[[[35.461965,-97.640632],[35.461554,-97.551546],[35.440918,-97.553410],[35.441329,-97.642496]]],"13":[[[35.403872,-97.578002],[35.403659,-97.531942],[35.381324,-97.533959],[35.381537,-97.580020]]],"14":[[[35.510535,-97.639556],[35.510191,-97.565088],[35.459209,-97.569693],[35.459552,-97.644161]]],"15":[[[35.441329,-97.642496],[35.440918,-97.553410],[35.421496,-97.555164],[35.421907,-97.644251]]],"16":[[[35.487922,-97.476044],[35.487654,-97.418124],[35.470660,-97.419659],[35.470927,-97.477579]]],"19":[[[35.415039,-97.576993],[35.414827,-97.530933],[35.403659,-97.531942],[35.403872,-97.578002]]],"20":[[[35.381534,-97.579468],[35.381241,-97.516032],[35.367889,-97.517238],[35.368181,-97.580674]],[[35.368181,-97.580674],[35.367889,-97.517238],[35.320548,-97.521514],[35.320841,-97.584950]]]};
+const BUS_COLORS={"1":"#2a9696","2":"#c8461e","3":"#aa288c","5":"#eb9600","6":"#3264be","8":"#8c3cdc","10":"#1e9646","11":"#cd6400","12":"#0078aa","13":"#467832","14":"#0078ff","15":"#6e46aa","16":"#8232be","19":"#d72d5a","20":"#825a28"};
+
 if(WORKER_DEMO){
   try{
-    document.querySelectorAll(".seg button[data-s='workers'],.seg button[data-s='admin']").forEach(function(b){b.remove();});
+    document.querySelectorAll(".seg button[data-s='workers'],.seg button[data-s='admin'],.seg button[data-s='power']").forEach(function(b){b.remove();});
+    var rb=document.getElementById("resetBtn"); if(rb) rb.remove();
     document.querySelectorAll(".seg ~ button, header button, .hdr button").forEach(function(){});
     var rst=document.querySelector("button[onclick*='brm_state_v11']"); if(rst) rst.remove();
     var seg=document.querySelector(".seg");
-    if(seg&&seg.parentNode){ var w=document.createElement("span"); w.style.cssText="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:#47779f;white-space:nowrap"; w.innerHTML='Worker view (demo) &middot; <a href="'+location.pathname+'" style="color:#47779f;text-decoration:underline">Exit</a>'; seg.parentNode.insertBefore(w,seg.nextSibling); }
+    if(seg&&seg.parentNode){ var w=document.createElement("span"); w.style.cssText="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:#47779f;white-space:nowrap"; w.innerHTML='Worker view (test) &middot; <a href="'+location.pathname+'" style="color:#47779f;text-decoration:underline">Exit</a>'; seg.parentNode.insertBefore(w,seg.nextSibling); }
   }catch(e){}
 }
+
+if(IS_CAPTAIN){
+  try{
+    const sp=document.getElementById("segPow"); if(sp) sp.style.display="none";
+    const sc=document.getElementById("segCap"); if(sc) sc.textContent="Captain";
+    const seg=document.querySelector(".seg");
+    if(seg&&seg.parentNode){
+      const w=document.createElement("span");
+      w.style.cssText="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:#8c3cdc;white-space:nowrap";
+      w.innerHTML=WORKER_ID?("Bus "+BUS_NUM+" &middot; "+escA(WORKER_NAME)):"Bus "+BUS_NUM+" &middot; captain";
+      seg.parentNode.insertBefore(w,seg.nextSibling);
+    }
+  }catch(e){}
+  setTimeout(function(){ try{ focusBusNum(BUS_NUM,false); }catch(e){} },1500);
+}
+
 buildZones();
 buildHousePts();
 const stateWasLoaded=loadState();
-if(!stateWasLoaded){ sample(); seedGroups(); if(WORKER_DEMO) seedDemoAreas(); }
+if(!stateWasLoaded){ if(WORKER_DEMO||URLQ.get("demo")==="1"){ sample(); seedGroups(); if(WORKER_DEMO) seedDemoAreas(); } }
 buildZoneHouses();
 renderChips(); initMap(); try{ if(!localStorage.getItem("brm_seen_tips_v1")) showTips(); }catch(e){}
+if(WORKER_ID){ workerModeUi(); }
+else if(authNeeded()){ showPinGate(); }
+if(azEnabled()){ setTimeout(function(){ azPull(function(){}); },1200); }
 </script>
 </body>
 </html>
