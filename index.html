@@ -203,7 +203,12 @@ function countsText(){
   const t=zoneTotals();
   return zoneDoneCount()+" of "+t.zones+" zones green &middot; "+t.done+"/"+t.tot+" houses marked ("+Math.round(100*t.done/Math.max(1,t.tot))+"%)";
 }
-function updateCounts(){ const el=document.getElementById("counts"); if(el) el.innerHTML=countsText(); }
+function updateCounts(){ const el=document.getElementById("counts"); if(el) el.innerHTML=countsText();
+  const wg=document.getElementById("wGauge");
+  if(wg){ const bn=String(BUS_NUM||8); const st=busGaugeStats(bn);
+    wg.innerHTML='<div style="display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap">'
+      +'<div>'+busGaugeSvg(bn,st,150)+'</div>'
+      +'<div style="font-size:11px;color:#64748b;padding-bottom:6px">'+busGaugeCounts(bn,st)+'</div></div>'; } }
 function refreshZone(id){
   const z=zones[id];
   if(zoneLayers[id]) zoneLayers[id].setStyle(styleFor(z));
@@ -453,12 +458,13 @@ let admTab="visits";
 function admChipsHtml(){
   const wc=wantsCounts();
   const defs=[["visits","Visits",wc.all],["groups","Groups",GROUPS.length],["zones","Zones",zoneDoneCount()+" / "+zones.length],["keyin","Key in",""]];
+  if(typeof IS_CAPTAIN!=="undefined"&&IS_CAPTAIN) defs.push(["lineup","Bus lineup",""]);
   return defs.map(function(d){ const on=admTab===d[0]; return '<button class="cbtn" style="padding:5px 12px;font-size:13px'+(on?';border-color:#47779f;background:#47779f;color:#fff':'')+'" onclick="admSet(\''+d[0]+'\')">'+d[1]+' ('+d[2]+')</button>'; }).join("");
 }
 function admSet(t){ admTab=t; rerenderPanel(); }
 function adminHtml(){
   return '<div id="admChips" style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px">'+admChipsHtml()+'</div>'
-    +(admTab==="visits"?adminVisitsHtml():admTab==="groups"?adminGroupsHtml():admTab==="keyin"?adminKeyHtml():adminZonesHtml());
+    +(admTab==="visits"?adminVisitsHtml():admTab==="groups"?adminGroupsHtml():admTab==="keyin"?adminKeyHtml():admTab==="lineup"?busLineupHtml():adminZonesHtml());
 }
 function adminVisitsHtml(){
   const wc=wantsCounts();
@@ -865,6 +871,13 @@ function buildPrintHtml(a,ws){
   const px=function(lat,lng){ return [ (lng-bLng0)*MX*sc, hh-(lat-bLat0)*MY*sc ]; };
   const inB=function(lat,lng){ return lat>=bLat0&&lat<=bLat1&&lng>=bLng0&&lng<=bLng1; };
   let sv='';
+  (function(){ const rings=(BUS_TERR[String(IS_CAPTAIN?BUS_NUM:8)])||BUS_TERR["8"]||[];
+    rings.forEach(function(ring){
+      let dstr=''; ring.forEach(function(q,qi){ const p=px(q[0],q[1]); dstr+=(qi?"L":"M")+p[0].toFixed(1)+" "+p[1].toFixed(1)+" "; });
+      if(dstr) dstr+="Z";
+      sv+='<path d="'+dstr+'" fill="none" stroke="#111" stroke-width="'+(ws?3:2.2)+'" stroke-dasharray="8 5"/>';
+    });
+  })();
   (GIS.S||[]).forEach(function(st){
     (st[1]||[]).forEach(function(ring){
       let anyIn=false, len=0, prev=null; const ptsPx=[];
@@ -1254,10 +1267,122 @@ function countsText(){
 }
 function refreshZones(){ zones.forEach(function(z){ const poly=zoneLayers[z.id]; if(poly) poly.setStyle(styleFor(z)); }); }
 
+
+/* ---- v24: battery-style bus gauges + lineup ---- */
+const BUS_GAUGE_STATIC={"1":{"tot":1596,"zt":24,"zf":0},"2":{"tot":745,"zt":24,"zf":0},"3":{"tot":899,"zt":24,"zf":0},"5":{"tot":618,"zt":24,"zf":0},"6":{"tot":7108,"zt":24,"zf":0},"8":{"tot":6655,"zt":24,"zf":0},"10":{"tot":368,"zt":24,"zf":0},"11":{"tot":683,"zt":24,"zf":0},"12":{"tot":841,"zt":24,"zf":0},"13":{"tot":2896,"zt":24,"zf":0},"14":{"tot":7136,"zt":24,"zf":0},"15":{"tot":981,"zt":24,"zf":0},"16":{"tot":81,"zt":24,"zf":0},"19":{"tot":2229,"zt":24,"zf":0},"20":{"tot":7382,"zt":24,"zf":0}};
+function busGaugeStats(bn){
+  if(String(bn)==="8"){
+    const t=zoneTotals();
+    return {done:t.done,tot:t.tot,zt:zones.length,zf:zoneDoneCount(),zs:zones.map(function(z){return zoneStatus(z.id);}),live:true};
+  }
+  const s=BUS_GAUGE_STATIC[String(bn)];
+  if(!s) return null;
+  return {done:s.done||0,tot:s.tot,zt:s.zt,zf:s.zf||0,zs:s.zs||null,live:false};
+}
+function busGaugeSvg(bn,st,w){
+  w=w||168;
+  const col=BUS_COLORS[String(bn)]||"#47779f";
+  const has=!!st; const N=has?Math.max(1,st.zt||1):0;
+  const pct=has&&st.tot>0?Math.round(100*st.done/st.tot):null;
+  const x0=24,x1=174,y0=67,hh=13,gap=2;
+  const cw=(x1-x0-(N-1)*gap)/N;
+  let chunks="";
+  if(has&&st.zs){
+    for(let i=0;i<N;i++){
+      const sst=st.zs[i]||"untouched";
+      const fill=sst==="full"?"#16a34a":sst==="partial"?"#d97706":"#e2e8f0";
+      chunks+='<rect x="'+(x0+i*(cw+gap)).toFixed(2)+'" y="'+y0+'" width="'+cw.toFixed(2)+'" height="'+hh+'" rx="1.5" fill="'+fill+'"'+(sst==="partial"?' opacity="0.8"':'')+'/>';
+    }
+  } else if(has){
+    for(let i=0;i<N;i++) chunks+='<rect x="'+(x0+i*(cw+gap)).toFixed(2)+'" y="'+y0+'" width="'+cw.toFixed(2)+'" height="'+hh+'" rx="1.5" fill="#eef2f6"/>';
+  }
+  const pctTxt=pct==null?"\u2013":pct+"%";
+  const outline=has?col:col; const dash=has?"":' stroke-dasharray="6 5"';
+  return '<svg viewBox="0 0 200 112" width="'+w+'" height="'+Math.round(w*0.56)+'" style="display:block;max-width:100%" role="img" aria-label="Bus '+bn+' progress gauge">'
+    +'<path d="M16 88 L16 46 Q16 34 28 34 L142 34 L168 42 Q182 47 182 58 L182 86 Q182 90 178 90 L20 90 Q16 90 16 88 Z" fill="#fff" stroke="'+outline+'" stroke-width="3.2"'+dash+' stroke-linejoin="round"/>'
+    +'<rect x="24" y="40" width="112" height="13" rx="4" fill="#e3edf5"/>'
+    +'<polygon points="150,38 166,44 176,51 150,51" fill="#e3edf5"/>'
+    +'<text x="97" y="62" text-anchor="middle" font-size="21" font-weight="800" fill="'+(pct!=null?col:"#94a3b8")+'" font-family="Arial,Helvetica,sans-serif">'+pctTxt+'</text>'
+    +chunks
+    +'<circle cx="52" cy="91" r="10" fill="#334155"/><circle cx="52" cy="91" r="3.6" fill="#94a3b8"/>'
+    +'<circle cx="146" cy="91" r="10" fill="#334155"/><circle cx="146" cy="91" r="3.6" fill="#94a3b8"/>'
+    +'</svg>';
+}
+function busGaugeCounts(bn,st){
+  if(!st) return "Map data loading";
+  return st.done.toLocaleString()+" / "+st.tot.toLocaleString()+" houses &middot; "+(st.zf||0)+"/"+st.zt+" zones green";
+}
+function busLineupHtml(){
+  const nums=Object.keys(BUS_TERR).sort(function(a,b){return (+a)-(+b);});
+  let h='<div class="ahead" style="margin-top:0">Bus gauges</div>';
+  h+='<div style="font-size:11px;color:#64748b;margin-bottom:8px">Each route as a fuel gauge: the bus fills in one chunk per zone turning green, with the share of houses marked shown inside. Counts cover everything since the clean slate; totals are approximate until the official outlines land.</div>';
+  h+='<div style="display:flex;gap:10px;flex-wrap:wrap">';
+  nums.forEach(function(bn){
+    const st=busGaugeStats(bn);
+    const col=BUS_COLORS[bn]||"#47779f"; const mine=(IS_CAPTAIN?(+bn)===BUS_NUM:(+bn)===8);
+    h+='<div style="width:176px;border:1.5px solid '+col+';border-radius:12px;padding:8px 8px 7px;background:'+ (mine?'#f8fafc':'#fff') +';box-shadow:0 1px 2px rgba(15,23,42,.06)">';
+    h+='<div style="display:flex;align-items:center;gap:6px;margin-bottom:3px"><span style="width:10px;height:10px;border-radius:3px;background:'+col+'"></span><b style="font-size:13px;color:#1e293b">Bus '+bn+'</b>'+(mine?'<span style="font-size:10px;background:'+col+';color:#fff;border-radius:999px;padding:1px 7px;font-weight:700">'+(IS_CAPTAIN?"your route":"yours")+'</span>':'')+'</div>';
+    h+=busGaugeSvg(bn,st,170);
+    h+='<div style="font-size:11px;color:#64748b;margin-top:3px;line-height:1.35">'+busGaugeCounts(bn,st)+'</div>';
+    h+='<div style="display:flex;gap:6px;margin-top:5px"><button class="cbtn" style="padding:3px 8px;font-size:11px;flex:1" onclick="focusBusNum('+bn+',true)">Open area</button></div>';
+    h+='</div>';
+  });
+  h+='</div>';
+  return h;
+}
+function openPrintGuide(){
+  const nums=Object.keys(BUS_TERR).sort(function(a,b){return (+a)-(+b);});
+  let rows="";
+  nums.forEach(function(bn){
+    const st=busGaugeStats(bn);
+    rows+='<tr><td style="font-weight:700">Bus '+bn+'</td><td>'+(st?st.tot.toLocaleString():"\u2013")+'</td><td>'+(st?st.done.toLocaleString():"\u2013")+'</td><td>'+(st?(st.zf||0)+" / "+st.zt:"\u2013")+'</td></tr>';
+  });
+  let roster="";
+  for(let i=0;i<10;i++) roster+='<tr style="height:26px"><td></td><td></td><td></td><td></td></tr>';
+  const html='<html><head><meta charset="utf-8"><title>Bus visitation guide</title><style>'
+    +'body{font-family:Georgia,serif;color:#111;margin:28px 34px}'
+    +'h1{font-size:21px;margin:0 0 2px} .sub{color:#555;font-size:12px;margin-bottom:14px}'
+    +'h2{font-size:14px;margin:16px 0 4px;border-bottom:1px solid #999;padding-bottom:2px}'
+    +'p,li{font-size:12.5px;line-height:1.45} ul{margin:4px 0 8px 18px;padding:0}'
+    +'table{border-collapse:collapse;width:100%;font-size:12px} td,th{border:1px solid #666;padding:4px 7px;text-align:left}'
+    +'th{background:#eef2f6} .blank td{height:26px}'
+    +'@media print{ .noprint{display:none} }'
+    +'</style></head><body>'
+    +'<h1>SWBC Bus Visitation &middot; Captain &amp; Worker Guide</h1>'
+    +'<div class="sub">Printed '+new Date().toLocaleDateString()+' &middot; keep this sheet with your route binder</div>'
+    +'<h2>How the app works</h2>'
+    +'<ul>'
+    +'<li><b>Workers never log in.</b> A captain text or emails you a personal link. Opening it puts your bus area on the map; your name shows at the top.</li>'
+    +'<li><b>Marking a house:</b> tap the house dot on the map, then choose the outcome: <b>Wants to come</b> (or wants more info), <b>Thinking</b> (visited, wants to wait), <b>Not home</b>, <b>Do not visit</b>, or <b>Commercial</b>.</li>'
+    +'<li><b>Do not visit</b> is for no-soliciting homes or homes that asked us not to return. Commercial buildings get the Commercial mark. Neither counts as a visited home.</li>'
+    +'<li>A short note is welcome but optional. Everything saves on the phone and syncs when the captain opens the app.</li>'
+    +'<li><b>Zones:</b> the map is split into quadrants. A quadrant turns green on its own once every workable house in it is marked; amber means some are left.</li>'
+    +'</ul>'
+    +'<h2>For captains</h2>'
+    +'<ul>'
+    +'<li>Sign in with your captain link and 6-digit PIN.</li>'
+    +'<li>The <b>Captain</b> tab holds visits, groups, zones, and key-in. Groups assign workers to areas; tap a worker name to copy their personal link.</li>'
+    +'<li>Print worksheets from the Map tab: each house shows an empty box to write the outcome letter (W = wants to come, T = thinking, N = not home, X = do not visit).</li>'
+    +'<li>Reset and backups live in the Admin tab; a captain resets only their own route.</li>'
+    +'</ul>'
+    +'<h2>Route sizes at a glance</h2>'
+    +'<table><tr><th>Bus</th><th>Houses</th><th>Marked</th><th>Zones green</th></tr>'+rows+'</table>'
+    +'<h2>Worker roster (fill in by hand)</h2>'
+    +'<table><tr><th style="width:32%">Name</th><th style="width:24%">Phone</th><th style="width:22%">Area / group</th><th>Notes</th></tr>'+roster+'</table>'
+    +'<div style="margin-top:10px;font-size:11px;color:#555">Questions about a link or a PIN? Ask your bus captain.</div>'
+    +'</body></html>';
+  const w=window.open("","_blank");
+  if(!w){ alert("Allow pop-ups to print the guide."); return; }
+  w.document.write(html); w.document.close();
+  setTimeout(function(){ try{ w.focus(); w.print(); }catch(e){} },350);
+}
+
 /* ---- v21: all-bus super admin view + captain links ---- */
 let busMap=null, busOutline=null;
 function busesHtml(){
-  let h='<div class="ahead" style="margin-top:0">All buses</div>';
+  let h=busLineupHtml();
+  h+='<div style="margin:2px 0 10px"><button class="cbtn" style="padding:4px 10px;font-size:12px" onclick="openPrintGuide()">Print captain &amp; worker guide</button></div>';
+  h+='<div class="ahead" style="margin-top:4px">All bus areas</div>';
   h+='<div style="font-size:11px;color:#64748b;margin-bottom:6px">Rough territory outlines read from the 2026 print map. Tap a bus on the map or a chip below to open its area on the Map tab. Colors are placeholders until the official list lands.</div>';
   h+='<div id="busmap" style="height:58vh;min-height:340px;border:1.5px solid #cbd5e1;border-radius:12px;background:#eef2f7"></div>';
   h+='<div style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 4px">';
@@ -1895,6 +2020,15 @@ buildZoneHouses();
 renderChips(); initMap(); try{ if(!localStorage.getItem("brm_seen_tips_v1")) showTips(); }catch(e){}
 if(WORKER_ID){ workerModeUi(); }
 else if(authNeeded()){ showPinGate(); }
+if(WORKER_ID){
+  try{
+    const c=document.getElementById("counts");
+    if(c&&!document.getElementById("wGauge")){
+      const d=document.createElement("div"); d.id="wGauge"; d.style.cssText="margin:2px 0 6px";
+      c.parentNode.insertBefore(d,c); updateCounts();
+    }
+  }catch(e){}
+}
 if(azEnabled()){ setTimeout(function(){ azPull(function(){}); },1200); }
 </script>
 </body>
