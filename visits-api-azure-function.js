@@ -5,25 +5,39 @@
 //   STORAGE_CONNECTION_STRING - your storage account's connection string (Access keys blade)
 //   ADMIN_KEY                 - any long random text only the super admin knows
 //
-// POST JSON body decides the action:
-//   {"action":"ping"}                                        -> {"ok":true}
-//   {"action":"push","bus":8,"rows":[{i,st,log,note,hn,hz,sg,mts}]} -> {"ok":true,"saved":N}
-//   All visit rows share one partition ("all"); the bus field only picks the roster. 
-//   {"action":"pull","bus":8}                                -> {"ok":true,"rows":[...],"roster":[...]}
-//   {"action":"verify","bus":8,"pin":"123456"}               -> {"ok":true} or {"ok":false}
-//   {"action":"setpin","bus":8,"pin":"123456","adminKey":"..."}     -> {"ok":true}
-//   {"action":"roster","bus":8,"roster":[...],"pin":"123456"}       -> {"ok":true}
+// Function app settings to set once in the portal:
+//   Function auth level: anonymous. Callers are checked HERE instead:
+//     - the super admin sends their ADMIN_KEY with every request, or
+//     - a captain or worker sends their own personal token (one per person,
+//       revocable at any time). The old function key is no longer used by the app.
+//   CORS: allow only https://yernarcreekmore.github.io
 //
-// Tables used: visits, pins, workers - created automatically on first use.
+// POST JSON body decides the action:
+//   {"action":"ping"}                                            -> {"ok":true}   (no auth)
+//   {"action":"adminping","adminKey":"..."}                      -> {"ok":true}   (checks the admin key)
+//   {"action":"login","bus":8,"pin":"123456"}                    -> {"ok":true,"token":"..."}  (rate-limited)
+//   {"action":"push","rows":[{i,st,log,note,hn,hz,sg,mts}]}      -> {"ok":true,"saved":N}  (token or admin)
+//   {"action":"pull","bus":8}                                    -> {"ok":true,"rows":[...],"roster":[...]}  (token or admin)
+//   {"action":"setpin","bus":8,"pin":"123456","adminKey":"..."}  -> {"ok":true}   (admin; stores salted hash)
+//   {"action":"roster","bus":8,"roster":[...],"adminKey":"..."}  -> {"ok":true}   (admin)
+//   {"action":"addtoken","bus":8,"role":"worker","who":"Dana","adminKey":"..."} -> {"ok":true,"token":"..."}  (admin)
+//   {"action":"listtokens","adminKey":"..."}                     -> {"ok":true,"tokens":[...]}  (admin)
+//   {"action":"deltoken","token":"...","adminKey":"..."}         -> {"ok":true}   (admin)
+//
+// Tables used: visits, pins, attempts, tokens, workers - created automatically on first use.
 // Rows merge by timestamp on the server: a phone can only overwrite a house it
 // actually changed, so two phones editing different houses never clobber each other.
+// Pins are stored salted+hashed. A bus locks for 15 minutes after 5 wrong PIN tries.
+// A failed storage read returns an error; callers must never write after a failed read.
 
 module.exports = async function (context, req) {
+  const ORIGIN = "https://yernarcreekmore.github.io";
   const H = {
     "Content-Type": "application/json",
-    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Origin": ORIGIN,
     "Access-Control-Allow-Methods": "POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type"
+    "Access-Control-Allow-Headers": "Content-Type",
+    "Vary": "Origin"
   };
   const out = (code, obj) => { context.res = { status: code, headers: H, body: JSON.stringify(obj) }; };
   let body = {};
@@ -35,47 +49,124 @@ module.exports = async function (context, req) {
     if (!conn) return out(500, { ok: false, error: "STORAGE_CONNECTION_STRING app setting is missing" });
     const cfg = parseConn(conn);
     if (!cfg || !cfg.name || !cfg.key) return out(500, { ok: false, error: "Could not read the storage connection string" });
+    const ADMIN = process.env.ADMIN_KEY || "";
+    const isAdmin = !!(ADMIN && body.adminKey === ADMIN);
 
     if (action === "ping") return out(200, { ok: true, time: new Date().toISOString() });
+    if (action === "adminping") {
+      if (!isAdmin) return out(403, { ok: false, error: "Admin key did not match" });
+      return out(200, { ok: true });
+    }
+
+    // A token identifies one captain or worker. Captains get one on PIN sign-in;
+    // the admin mints worker tokens. Every data action below requires one.
+    let who = null;
+    const tokIn = String(body.token || "").replace(/[^A-Za-z0-9]/g, "");
+    if (tokIn) {
+      const tent = await getEntity(cfg, "tokens", "tokens", tokIn);
+      if (tent) { try { who = JSON.parse(tent.data || "{}"); } catch (e) { who = null; } }
+      if (!who) return out(403, { ok: false, error: "This link is no longer active. Ask your leader for a fresh one." });
+    }
+
+    if (action === "login") {
+      const bus = String(body.bus || "").replace(/[^0-9]/g, "");
+      const pin = String(body.pin || "").replace(/[^0-9]/g, "");
+      if (!bus || !pin) return out(400, { ok: false, error: "Missing bus or PIN" });
+      await ensureTable(cfg, "attempts");
+      const now = Date.now();
+      let att = {};
+      try { const ae = await getEntity(cfg, "attempts", "attempts", "bus" + bus); if (ae) att = JSON.parse(ae.data || "{}") || {}; } catch (e) {}
+      if ((att.count || 0) >= 5 && now - (att.first || 0) < 15 * 60 * 1000) {
+        return out(429, { ok: false, locked: true, error: "Too many wrong tries. Wait 15 minutes and try again." });
+      }
+      const pent = await getEntity(cfg, "pins", "pins", bus);
+      let pd = {}; try { pd = pent ? (JSON.parse(pent.data || "{}") || {}) : {}; } catch (e) {}
+      let ok = false;
+      if (pent) {
+        if (pd.salt && pd.hash) ok = sha256hex(pd.salt + ":" + pin) === pd.hash;
+        else if (pd.pin) ok = pd.pin === pin; // upgrade an old plain PIN on first good use
+        if (ok && !(pd.salt && pd.hash)) {
+          const salt = require("crypto").randomBytes(8).toString("hex");
+          await putEntity(cfg, "pins", "pins", bus, JSON.stringify({ salt: salt, hash: sha256hex(salt + ":" + pin) }));
+        }
+      }
+      if (!ok) {
+        if (!(att.count || 0) || now - (att.first || 0) >= 15 * 60 * 1000) att = { count: 1, first: now };
+        else att.count = (att.count || 0) + 1;
+        await putEntity(cfg, "attempts", "attempts", "bus" + bus, JSON.stringify(att));
+        const left = Math.max(0, 5 - (att.count || 0));
+        return out(200, { ok: false, error: "That PIN does not match." + (left <= 2 ? " " + left + " tries left before a 15 minute wait." : "") });
+      }
+      await delEntity(cfg, "attempts", "attempts", "bus" + bus);
+      const token = require("crypto").randomBytes(24).toString("hex");
+      await ensureTable(cfg, "tokens");
+      await putEntity(cfg, "tokens", "tokens", token, JSON.stringify({ bus: bus, role: "captain", who: "", created: new Date().toISOString() }));
+      return out(200, { ok: true, token: token });
+    }
+
+    if (!who && !isAdmin) return out(401, { ok: false, error: "Sign in first." });
 
     if (action === "setpin") {
-      const adminKey = process.env.ADMIN_KEY || "";
-      if (!adminKey || body.adminKey !== adminKey) return out(403, { ok: false, error: "Admin key did not match" });
+      if (!isAdmin) return out(403, { ok: false, error: "Not authorized" });
       const pin = String(body.pin || "").replace(/[^0-9]/g, "");
       const bus = String(body.bus || "").replace(/[^0-9]/g, "");
       if (!bus) return out(400, { ok: false, error: "Missing bus" });
       await ensureTable(cfg, "pins");
-      if (pin.length === 6) await putEntity(cfg, "pins", "pins", bus, JSON.stringify({ pin: pin }));
-      else await delEntity(cfg, "pins", "pins", bus);
+      if (pin.length === 6) {
+        const salt = require("crypto").randomBytes(8).toString("hex");
+        await putEntity(cfg, "pins", "pins", bus, JSON.stringify({ salt: salt, hash: sha256hex(salt + ":" + pin) }));
+      } else await delEntity(cfg, "pins", "pins", bus);
+      await delEntity(cfg, "attempts", "attempts", "bus" + bus);
       return out(200, { ok: true });
     }
 
-    if (action === "verify") {
-      const bus = String(body.bus || "").replace(/[^0-9]/g, "");
-      const pin = String(body.pin || "").replace(/[^0-9]/g, "");
-      const ent = await getEntity(cfg, "pins", "pins", bus);
-      if (!ent) return out(200, { ok: false, error: "no pin set" });
-      let d = {}; try { d = JSON.parse(ent.data || "{}"); } catch (e) {}
-      return out(200, { ok: d.pin === pin });
-    }
-
     if (action === "roster") {
+      if (!isAdmin) return out(403, { ok: false, error: "Not authorized" });
       const bus = String(body.bus || "").replace(/[^0-9]/g, "");
       if (!bus) return out(400, { ok: false, error: "Missing bus" });
-      const adminKey = process.env.ADMIN_KEY || "";
-      const authed = (adminKey && body.adminKey === adminKey) || (await pinOk(cfg, bus, body.pin));
-      if (!authed) return out(403, { ok: false, error: "Not authorized" });
       await ensureTable(cfg, "workers");
       await putEntity(cfg, "workers", "workers", bus, JSON.stringify(body.roster || []));
       return out(200, { ok: true });
     }
 
-    if (action === "push") {
+    if (action === "addtoken") {
+      if (!isAdmin) return out(403, { ok: false, error: "Not authorized" });
       const bus = String(body.bus || "").replace(/[^0-9]/g, "");
+      const role = body.role === "captain" ? "captain" : "worker";
+      const whoName = String(body.who || "").slice(0, 60);
+      if (!bus) return out(400, { ok: false, error: "Missing bus" });
+      await ensureTable(cfg, "tokens");
+      const token = require("crypto").randomBytes(24).toString("hex");
+      await putEntity(cfg, "tokens", "tokens", token, JSON.stringify({ bus: bus, role: role, who: whoName, created: new Date().toISOString() }));
+      return out(200, { ok: true, token: token });
+    }
+
+    if (action === "listtokens") {
+      if (!isAdmin) return out(403, { ok: false, error: "Not authorized" });
+      await ensureTable(cfg, "tokens");
+      const list = await readPartition(cfg, "tokens", "tokens");
+      const tokens = list.map(function (e) {
+        let d = {}; try { d = JSON.parse(e.data || "{}"); } catch (err) {}
+        d.token = e.RowKey;
+        return d;
+      });
+      return out(200, { ok: true, tokens: tokens });
+    }
+
+    if (action === "deltoken") {
+      if (!isAdmin) return out(403, { ok: false, error: "Not authorized" });
+      const tk = String(body.token || "").replace(/[^A-Za-z0-9]/g, "");
+      if (!tk) return out(400, { ok: false, error: "Missing token" });
+      await delEntity(cfg, "tokens", "tokens", tk);
+      return out(200, { ok: true });
+    }
+
+    if (action === "push") {
+      const bus = who ? String(who.bus).replace(/[^0-9]/g, "") : (String(body.bus || "0").replace(/[^0-9]/g, "") || "0");
       const rows = Array.isArray(body.rows) ? body.rows : [];
       await ensureTable(cfg, "visits");
       const existing = {};
-      const list = await readPartition(cfg, "visits", "all");
+      const list = await readPartition(cfg, "visits", "b" + bus);
       list.forEach(function (e) { existing[e.RowKey] = e; });
       let saved = 0;
       const jobs = [];
@@ -87,7 +178,7 @@ module.exports = async function (context, req) {
         if (oldEnt) { try { old = JSON.parse(oldEnt.data || "{}"); } catch (e) { old = null; } }
         const merged = mergeRow(old, r);
         if (merged) {
-          jobs.push(putEntity(cfg, "visits", "all", rk, JSON.stringify(merged)).then(function () { saved++; }));
+          jobs.push(putEntity(cfg, "visits", "b" + bus, rk, JSON.stringify(merged)).then(function () { saved++; }));
         }
       });
       for (let i = 0; i < jobs.length; i += 8) await Promise.all(jobs.slice(i, i + 8));
@@ -95,15 +186,20 @@ module.exports = async function (context, req) {
     }
 
     if (action === "pull") {
-      const bus = String(body.bus || "").replace(/[^0-9]/g, "");
-      const list = await readPartition(cfg, "visits", "all");
+      let bus;
+      if (who) bus = String(who.bus).replace(/[^0-9]/g, "");
+      else {
+        const b = body.bus;
+        bus = (b === 0 || b === "0") ? "0" : String(b || "").replace(/[^0-9]/g, "");
+      }
+      const list = await readPartition(cfg, "visits", "b" + bus);
       const rows = list.map(function (e) { let d = {}; try { d = JSON.parse(e.data || "{}"); } catch (err) {} d.i = e.RowKey; return d; });
       let roster = [];
       try {
         const rEnt = await getEntity(cfg, "workers", "workers", bus);
         if (rEnt) roster = JSON.parse(rEnt.data || "[]");
       } catch (e) {}
-      return out(200, { ok: true, rows: rows, roster: roster });
+      return out(200, { ok: true, rows: rows, roster: roster, bus: +bus });
     }
 
     return out(400, { ok: false, error: "Unknown action" });
@@ -126,9 +222,8 @@ function tableReq(cfg, method, path, bodyObj, extraHeaders) {
   return new Promise(function (resolve, reject) {
     const date = new Date().toUTCString();
     const contentType = bodyObj ? "application/json;odata=nometadata" : "";
-    const canonical = "/" + cfg.name + path;
-    // Table service SharedKeyLite string-to-sign is exactly two lines: Date + CanonicalizedResource (Azure "Authorize with Shared Key", Table service / Shared Key Lite section).
-    const stringToSign = date + "\n" + canonical;
+    const canonical = "/" + cfg.name + path.split("?")[0];
+    const stringToSign = [method.toUpperCase(), "", contentType, date, canonical].join("\n");
     const sig = require("crypto").createHmac("sha256", cfg.key).update(stringToSign, "utf8").digest("base64");
     const headers = {
       "x-ms-date": date,
@@ -158,13 +253,13 @@ function tableReq(cfg, method, path, bodyObj, extraHeaders) {
 async function ensureTable(cfg, name) {
   const r = await tableReq(cfg, "POST", "/Tables", { TableName: name });
   if (r.status === 201 || r.status === 409 || r.status === 200) return;
-  throw new Error("Create table " + name + " failed: HTTP " + r.status + (r.body && (r.body.message || r.body["odata.error"] && ((r.body["odata.error"].code || "") + " " + ((r.body["odata.error"].message || {}).value || ""))) ? ": " + (r.body.message || (r.body["odata.error"].code + " " + (r.body["odata.error"].message || {}).value)) : ""));
+  throw new Error("Create table " + name + " failed: HTTP " + r.status);
 }
 async function putEntity(cfg, table, pk, rk, dataJson) {
   const path = "/" + table + "(PartitionKey='" + pk + "',RowKey='" + rk + "')";
   const body = { PartitionKey: pk, RowKey: rk, data: dataJson, ts: String(Date.now()) };
   const r = await tableReq(cfg, "PUT", path, body);
-  if (r.status !== 204 && r.status !== 201) throw new Error("Put " + table + " failed: HTTP " + r.status + (r.body && (r.body.message || (r.body["odata.error"] && ((r.body["odata.error"].code || "") + " " + ((r.body["odata.error"].message || {}).value || "")))) ? ": " + (r.body.message || (r.body["odata.error"].code + " " + (r.body["odata.error"].message || {}).value)) : ""));
+  if (r.status !== 204 && r.status !== 201) throw new Error("Put " + table + " failed: HTTP " + r.status);
 }
 async function delEntity(cfg, table, pk, rk) {
   const path = "/" + table + "(PartitionKey='" + pk + "',RowKey='" + rk + "')";
@@ -177,25 +272,26 @@ async function getEntity(cfg, table, pk, rk) {
   return null;
 }
 async function readPartition(cfg, table, pk) {
-  const path = "/" + table + "(PartitionKey='" + pk + "')";
+  const filter = "?$filter=" + encodeURIComponent("PartitionKey eq '" + pk + "'");
   let all = [];
-  let nextRK = null;
-  for (let i = 0; i < 20; i++) {
-    const p = nextRK ? path + "(PartitionKey='" + pk + "',RowKey='" + nextRK + "')" : path;
+  let nextPK = null, nextRK = null;
+  for (let i = 0; i < 50; i++) {
+    let p = "/" + table + filter;
+    const extras = [];
+    if (nextPK) extras.push("NextPartitionKey=" + encodeURIComponent(nextPK));
+    if (nextRK) extras.push("NextRowKey=" + encodeURIComponent(nextRK));
+    if (extras.length) p += "&" + extras.join("&");
     const r = await tableReq(cfg, "GET", p, null);
-    if (r.status !== 200) break;
+    if (r.status === 404) return all;
+    if (r.status !== 200) throw new Error("Read " + table + " failed: HTTP " + r.status);
     if (r.body && r.body.value) all = all.concat(r.body.value);
-    nextRK = r.headers["x-ms-continuation-nextrowkey"];
-    if (!nextRK) break;
+    nextPK = r.headers["x-ms-continuation-nextpartitionkey"] || null;
+    nextRK = r.headers["x-ms-continuation-nextrowkey"] || null;
+    if (!nextPK && !nextRK) break;
   }
   return all;
 }
-function pinOk(cfg, bus, pin) {
-  return getEntity(cfg, "pins", "pins", String(bus).replace(/[^0-9]/g, "")).then(function (ent) {
-    if (!ent) return false;
-    try { return JSON.parse(ent.data || "{}").pin === String(pin || "").replace(/[^0-9]/g, ""); } catch (e) { return false; }
-  });
-}
+function sha256hex(s) { return require("crypto").createHash("sha256").update(String(s), "utf8").digest("hex"); }
 function mergeRow(old, r) {
   const cur = old || {};
   const logs = [];
