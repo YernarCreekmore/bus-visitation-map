@@ -1935,12 +1935,21 @@ function azPost(payload,cb){
   const pload=Object.assign({},payload,azAuthFields());
   try{
     fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(pload)})
-      .then(function(r){ return r.text(); })
-      .then(function(tx){ let d=null; try{ d=JSON.parse(tx); }catch(e){} if(!d) d={error:"bad response"}; if(cb)cb(d); })
+      .then(function(r){ return r.text().then(function(tx){ return [r.status,tx]; }); })
+      .then(function(stx){ const st=stx[0], tx=stx[1]; let d=null; try{ d=JSON.parse(tx); }catch(e){} if(!d) d={error:"bad response (HTTP "+st+")"}; if(cb)cb(d); })
       .catch(function(e){ if(cb)cb({error:String(e&&e.message||e)}); });
   }catch(e){ if(cb)cb({error:String(e)}); }
 }
-function azTest(){ azRenderStatus("Testing the connection..."); azPost({action:"ping"},function(d){ azRenderStatus(d&&d.ok?"Connected. The Azure side answered.":"Could not connect: "+(((d&&(d.error||d.msg))||"no answer")+"")); }); }
+function azTest(){
+  azRenderStatus("Testing the connection...");
+  azPost({action:"ping"},function(d){
+    if(!(d&&d.ok)){ azRenderStatus("Could not connect: "+(((d&&(d.error||d.msg))||"no answer")+"")); return; }
+    azPost({action:"pull",bus:0},function(d2){
+      if(d2&&d2.ok) azRenderStatus("Connected, and the server accepted your admin key.");
+      else azRenderStatus("Connected, but the admin key was not accepted"+((d2&&(d2.error||d2.msg))?": "+(d2.error||d2.msg):"."));
+    });
+  });
+}
 function azMarkRows(){
   const rows=[];
   Object.keys(MARKS).forEach(function(k){ const m=MARKS[k]; if(!m) return; rows.push({i:+k, st:m.st||"", log:m.log||[], note:m.note||"", hn:HNUM[k]||"", hz:HZIP[k]||"", sg:m.sg||null}); });
@@ -1975,7 +1984,7 @@ function azMergeMark(m,r){
   return changed;
 }
 function azPull(cb){
-  if(!azEnabled()){ if(cb)cb(false); return; }
+  if(!azEnabled()){ if(cb)cb(false,"sync is not set up"); return; }
   azPost({action:"pull",bus:(typeof IS_CAPTAIN!=="undefined"&&IS_CAPTAIN)?BUS_NUM:0},function(d){
     if(d&&d.ok){
       let changed=false;
@@ -1991,14 +2000,14 @@ function azPull(cb){
         if(screen!=="map") rerenderPanel();
       }
       if(cb)cb(true);
-    } else { if(cb)cb(false); }
+    } else { if(cb)cb(false,(d&&(d.error||d.msg))||"no answer"); }
   });
 }
 function azSyncNow(){
   azRenderStatus("Syncing...");
-  azPull(function(g){
+  azPull(function(g,err){
     if(g&&g.error==="busy"){ azRenderStatus("Still sending the last change; try again in a moment."); return; }
-    if(!(g&&g.ok)){ azRenderStatus("Could not read the latest from the server"+((g&&g.error)?": "+g.error:"")+". Nothing was sent or overwritten."); return; }
+    if(!(g&&g.ok)){ azRenderStatus("Could not read the latest from the server"+((g&&g.error)?": "+g.error:(err?": "+err:""))+". Nothing was sent or overwritten."); return; }
     azPush(function(p){
       if(p&&p.error==="busy"){ azRenderStatus("Still sending the last change; try again in a moment."); return; }
       if(p&&p.ok){ azRenderStatus("Synced: read the latest, then pushed."); }
@@ -2014,7 +2023,7 @@ function azRenderStatus(extra){
 }
 function azurePowerHtml(){
   const c=AZ.cfg||{};
-  let h='<div class="ahead" style="margin-top:0">Azure sync</div>';
+  let h='<div class="ahead" style="margin-top:0">Azure sync <span style="font-size:12px;font-weight:normal;color:#64748b">v28</span></div>';
   h+='<div style="font-size:11px;color:#64748b;margin-bottom:8px">Connects this app to the visits table in your Azure storage account through a tiny go-between function. Once it is set up, marks made on any phone flow into the table and every phone pulls the latest. Until then everything still saves on each phone, as it does now.</div>';
   h+='<div style="display:flex;flex-direction:column;gap:6px;max-width:520px">';
   h+='<input id="azUrl" style="padding:8px 10px;border:1.5px solid #cbd5e1;border-radius:10px;font-size:13px" placeholder="Function URL (https://....azurewebsites.net/api/visits)" value="'+escA(c.url||"")+'">';
