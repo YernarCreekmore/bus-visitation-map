@@ -1963,8 +1963,8 @@ function azPush(cb){
   azPost({action:"push",bus:(typeof IS_CAPTAIN!=="undefined"&&IS_CAPTAIN)?BUS_NUM:0,rows:azMarkRows()},function(d){
     AZ.busy=false;
     if(d&&d.ok){ const s=azStamp(); s.last=Date.now(); azSetStamp(s); }
-    if(cb)cb(d||{});
     azRenderStatus();
+    if(cb)cb(d||{});
   });
 }
 function azMergeMark(m,r){
@@ -1999,7 +1999,7 @@ function azPull(cb){
         try{ renderMarks(); refreshZones(); refreshAreas(); refreshStreetLines(); updateCounts(); updateProgress(); }catch(e){}
         if(screen!=="map") rerenderPanel();
       }
-      if(cb)cb(true);
+      if(cb)cb(d);
     } else { if(cb)cb(false,(d&&(d.error||d.msg))||"no answer"); }
   });
 }
@@ -2023,7 +2023,7 @@ function azRenderStatus(extra){
 }
 function azurePowerHtml(){
   const c=AZ.cfg||{};
-  let h='<div class="ahead" style="margin-top:0">Azure sync <span style="font-size:12px;font-weight:normal;color:#64748b">v28</span></div>';
+  let h='<div class="ahead" style="margin-top:0">Azure sync <span style="font-size:12px;font-weight:normal;color:#64748b">v30</span></div>';
   h+='<div style="font-size:11px;color:#64748b;margin-bottom:8px">Connects this app to the visits table in your Azure storage account through a tiny go-between function. Once it is set up, marks made on any phone flow into the table and every phone pulls the latest. Until then everything still saves on each phone, as it does now.</div>';
   h+='<div style="display:flex;flex-direction:column;gap:6px;max-width:520px">';
   h+='<input id="azUrl" style="padding:8px 10px;border:1.5px solid #cbd5e1;border-radius:10px;font-size:13px" placeholder="Function URL (https://....azurewebsites.net/api/visits)" value="'+escA(c.url||"")+'">';

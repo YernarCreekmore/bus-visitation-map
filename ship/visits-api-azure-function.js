@@ -222,16 +222,8 @@ function tableReq(cfg, method, path, bodyObj, extraHeaders) {
   return new Promise(function (resolve, reject) {
     const date = new Date().toUTCString();
     const contentType = bodyObj ? "application/json;odata=nometadata" : "";
-    const qi = path.indexOf("?");
-    let canonical = "/" + cfg.name + (qi >= 0 ? path.slice(0, qi) : path);
-    if (qi >= 0) {
-      const pairs = path.slice(qi + 1).split("&").map(function (kv) {
-        const j = kv.indexOf("=");
-        return { n: decodeURIComponent(j >= 0 ? kv.slice(0, j) : kv).toLowerCase(), v: decodeURIComponent(j >= 0 ? kv.slice(j + 1) : "") };
-      }).sort(function (a, b) { return a.n < b.n ? -1 : a.n > b.n ? 1 : 0; });
-      pairs.forEach(function (p) { canonical += "\n" + p.n + ":" + p.v; });
-    }
-    const stringToSign = [method.toUpperCase(), "", contentType, date, canonical].join("\n");
+    const canonical = "/" + cfg.name + path.split("?")[0];
+const stringToSign = [method.toUpperCase(), "", contentType, date, canonical].join("\n");
     const sig = require("crypto").createHmac("sha256", cfg.key).update(stringToSign, "utf8").digest("base64");
     const headers = {
       "x-ms-date": date,
