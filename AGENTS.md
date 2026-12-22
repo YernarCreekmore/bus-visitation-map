@@ -12,8 +12,8 @@ A single-file web app (`index.html`) that helps a church run its weekly bus-visi
 ## Solution architecture
 
 - **One file, no build.** All HTML, CSS, and JS live in `index.html` (vanilla JS, Leaflet + OpenStreetMap tiles via CDN). GitHub Pages serves `main` directly. There is no bundler, package manager, or CI.
-- **Client state.** Everything (house marks, groups, rosters, captain sign-ins, sync config) is stored per phone in `localStorage` under `brm_*` keys (`brm_state`, `brm_pins`, `brm_roster`, `brm_auth`, `brm_azure`, `brm_sync`).
-- **Shared sync (optional).** A small Azure Functions HTTP API (`/api/visits`) accepts JSON actions `ping` / `push` / `pull` to move house marks between phones (a captain pushes and pulls their own bus; the super admin uses bus 0 for all). Config arrives as a `?az=` base64 URL parameter and is cached in localStorage.
+- **Client state.** Everything (house marks, groups, rosters, captain sign-ins, sync config) is stored per phone in `localStorage` under `brm_*` keys (`brm_state_v11`, `brm_pins`, `brm_roster`, `brm_auth`, `brm_azure`, `brm_sync`).
+- **Shared sync (optional).** A small Azure Functions HTTP API (`/api/visits`) accepts JSON actions (`ping`, `login`, `push`, `pull`, `setpin`, `roster`, `addtoken`, `listtokens`, `deltoken`) to move house marks between phones. Every data action is authenticated: the super admin sends their admin key; a captain or worker sends a personal revocable token (captains get one on PIN sign-in, workers get one baked into their link). Captain PINs are checked on the server (salted hash, 5 wrong tries locks the bus for 15 minutes). The sync address is baked into the app or set in the admin panel; links never carry it, the function key, or a PIN hash. CORS allows only the Pages origin.
 - **Map data baked into the file.** `BUS_TERR` holds traced territory polygons for all 15 routes (buses 1, 2, 3, 5, 6, 8, 10, 11, 12, 13, 14, 15, 16, 19, 20). `BUS_GAUGE_STATIC` holds per-bus house totals for the fuel-gauge widgets. House dots come from OSM building footprints; 24 quadrant `CELLS` power the zone tracker.
 
 ## Roles and link shapes
@@ -21,8 +21,8 @@ A single-file web app (`index.html`) that helps a church run its weekly bus-visi
 | URL | Who | What they see |
 |---|---|---|
 | plain link | Super admin | Everything: Map, Workers, Captains, Admin |
-| `?bus=N&p=<pin-hash>` | Bus captain (6-digit PIN, signed in once per phone) | Their bus's area and captain tools |
-| `?w=<worker-id>` | Worker | Their assigned group's area only, no login |
+| `?bus=N` | Bus captain (6-digit PIN, checked on the server, signed in once per phone) | Their bus's area and captain tools |
+| `?w=<worker-id>&k=<token>` | Worker | Their assigned group's area only; personal token, no login |
 | `?worker=1` | Worker demo | Sandboxed demo mode |
 
 - The **Captains** tab holds visits, groups, zones, and key-in. The **Admin** tab (super admin only) holds: Buses (all 15 outlines + gauges), Captain links (per-bus PIN generator), Backup & reset, Azure sync.
@@ -54,6 +54,5 @@ A single-file web app (`index.html`) that helps a church run its weekly bus-visi
 
 ## Current status (as of 2026-12-21)
 
-- v26 is live on `main`: real traced outlines for all 15 buses plus recounted gauge totals.
-- Sitting in the local working copy, not yet pushed: removal of the legacy black boundary line on the Map tab (a leftover coverage outline from the bus-8-only era, superseded by the real outlines).
+- The security floor is built in the local working copy (this push): per-person tokens checked on the server, server-side PIN with lockout, admin sign-in gate, full text escaping, no sync config or function key in links, CORS pinned, PIN-free backups. Deploy checklist on the Azure side was done with the owner: function code pasted, auth level anonymous, CORS set to the Pages origin, and the app's baked-in default sync URL filled in.
 - Next up per the owner: a button placement / ease-of-access pass, then captain and worker link rollout. A later possibility: handing "wants to come" signups to the church's separate bus app.

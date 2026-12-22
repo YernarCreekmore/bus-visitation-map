@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Bus Visitation Map</title>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
 <style>
   html,body{margin:0;padding:0;height:100%;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f1f5f9}
   #map{position:absolute;inset:0}
@@ -117,7 +117,7 @@
 <div id="circleBar"></div>
 <div id="circlePanel"></div>
 <div id="progress"></div>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
 <script>
 const EW = [
  ["NW 36th St","NW 35th St","NW 34th St","NW 33rd St","NW 32nd St","NW 31st St"],
@@ -600,7 +600,7 @@ const PRAYERS=[
 ];
 function prayerHtml(){
   let h='<div style="font-size:12px;color:#64748b">Prayer wall. Tap "I prayed" when you have prayed for a request.</div>';
-  h+=PRAYERS.map((p,i)=>'<div class="pw"><div class="pt">'+p.t+'</div><div class="pc">'+p.n+' prayed</div><button'+(p._done?' class="done"':'')+' onclick="prayFor('+i+')">'+(p._done?'Prayed':'I prayed')+'</button></div>').join("");
+  h+=PRAYERS.map((p,i)=>'<div class="pw"><div class="pt">'+escA(p.t)+'</div><div class="pc">'+escA(p.n)+' prayed</div><button'+(p._done?' class="done"':'')+' onclick="prayFor('+i+')">'+(p._done?'Prayed':'I prayed')+'</button></div>').join("");
   return h;
 }
 function prayFor(i){ PRAYERS[i].n++; PRAYERS[i]._done=true; rerenderPanel(); saveState(); }
@@ -609,8 +609,6 @@ function initMap(){
   map=L.map("map",{zoomControl:true}).setView([35.482,-97.540],14);
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"&copy; OpenStreetMap contributors"}).addTo(map);
   setTimeout(()=>{ if(!map._loaded){ document.getElementById("mapFallback").style.display="block"; } },8000);
-  const boundary=[[35.50767,-97.57535],[35.50768,-97.57211],[35.50765,-97.57017],[35.50763,-97.56834],[35.50759,-97.56617],[35.50759,-97.56552],[35.50761,-97.56351],[35.50764,-97.5611],[35.50767,-97.55805],[35.50768,-97.55671],[35.5077,-97.55496],[35.50772,-97.55315],[35.50773,-97.55106],[35.50775,-97.54914],[35.50763,-97.54513],[35.5076,-97.54372],[35.5076,-97.54264],[35.50777,-97.53927],[35.50776,-97.53691],[35.50773,-97.5368],[35.50778,-97.53479],[35.50776,-97.53126],[35.50777,-97.53042],[35.50777,-97.52851],[35.50779,-97.52558],[35.50779,-97.52418],[35.5078,-97.5224],[35.5078,-97.52042],[35.50778,-97.51741],[35.50776,-97.51516],[35.50665,-97.51447],[35.50565,-97.5143],[35.5042,-97.51397],[35.49893,-97.51399],[35.49748,-97.51394],[35.4971,-97.51393],[35.49611,-97.51378],[35.495,-97.51345],[35.49413,-97.51307],[35.49288,-97.51235],[35.49197,-97.51185],[35.49077,-97.5114],[35.48959,-97.51117],[35.4885,-97.51113],[35.48737,-97.51114],[35.48636,-97.51108],[35.48527,-97.51093],[35.484,-97.51064],[35.48326,-97.51042],[35.48219,-97.51014],[35.48134,-97.50998],[35.48021,-97.50982],[35.47839,-97.50969],[35.47781,-97.50963],[35.47702,-97.50946],[35.47577,-97.50898],[35.47504,-97.50856],[35.47387,-97.50763],[35.47221,-97.50595],[35.4719,-97.50564],[35.47065,-97.50438],[35.46976,-97.5035],[35.46826,-97.50177],[35.46762,-97.5016],[35.46653,-97.50065],[35.46551,-97.49977],[35.46442,-97.49881],[35.46334,-97.49775],[35.46293,-97.49001],[35.46299,-97.49221],[35.463,-97.49332],[35.463,-97.49478],[35.46289,-97.49663],[35.46253,-97.49906],[35.46216,-97.50093],[35.46113,-97.50326],[35.45945,-97.5053],[35.45779,-97.50743],[35.45693,-97.50937],[35.45643,-97.51162],[35.45616,-97.51365],[35.45642,-97.5175],[35.45644,-97.51905],[35.45653,-97.52215],[35.45685,-97.52419],[35.4571,-97.52523],[35.45761,-97.52845],[35.45834,-97.53036],[35.45843,-97.53188],[35.45948,-97.535],[35.45975,-97.53613],[35.46007,-97.5387],[35.46063,-97.54102],[35.46147,-97.54325],[35.46185,-97.54568],[35.46189,-97.54746],[35.4619,-97.54904],[35.46191,-97.55207],[35.46191,-97.55285],[35.4618,-97.55522],[35.46163,-97.557],[35.46135,-97.55918],[35.4611,-97.56163],[35.46102,-97.56284],[35.46092,-97.56515],[35.46082,-97.56734],[35.46079,-97.56971],[35.46077,-97.57162],[35.46018,-97.57373],[35.46058,-97.57632],[35.46052,-97.57775],[35.46044,-97.58037],[35.45989,-97.57503],[35.46076,-97.57547],[35.46143,-97.5758],[35.46279,-97.57647],[35.46394,-97.57704],[35.46456,-97.57735],[35.46577,-97.57793],[35.46678,-97.57834],[35.46783,-97.57869],[35.46877,-97.57893],[35.47003,-97.57913],[35.47118,-97.57921],[35.47261,-97.57916],[35.47385,-97.57904],[35.47483,-97.57922],[35.47803,-97.57864],[35.47911,-97.57853],[35.48142,-97.5783],[35.48239,-97.57826],[35.48262,-97.57827],[35.48374,-97.57846],[35.4858,-97.57918],[35.48695,-97.57952],[35.48793,-97.57967],[35.48941,-97.57965],[35.49076,-97.5794],[35.49189,-97.57905],[35.49302,-97.5788],[35.49374,-97.57874],[35.49602,-97.5788],[35.49718,-97.57877],[35.49812,-97.57864],[35.499,-97.57841],[35.50043,-97.57791],[35.50205,-97.57766],[35.50358,-97.57676],[35.50441,-97.5768],[35.50556,-97.5761],[35.50645,-97.57596],[35.50753,-97.57579]];
-  if(!WORKER_DEMO)L.polyline(boundary.concat([boundary[0]]),{color:"#0f172a",weight:2,dashArray:"8 6",fill:false,interactive:false}).addTo(map);
   if(!WORKER_DEMO)zones.forEach(z=>{
     const poly=L.polygon(CELLS[z.id],Object.assign({interactive:true},styleFor(z))).addTo(map);
     wireLongPress(poly,function(){ adminZoneToggle(z.id); });
@@ -1009,7 +1007,7 @@ function backupObj(){
     zones:zones.map(function(z){return {f:!!z.forceDone};}),
     pray:PRAYERS.map(function(p){return {n:p.n,d:!!p._done};}),
     areas:AREAS, anum:areaCounter, groups:GROUPS, admin:adminMode, showAll:showAllDots,
-    roster:(typeof ROSTER!=="undefined"?ROSTER:[]), pins:(typeof PINS!=="undefined"?PINS:{})
+    roster:(typeof ROSTER!=="undefined"?ROSTER:[])
   };
 }
 function backupDownload(){
@@ -1079,7 +1077,7 @@ function saveState(){
         zones:zones.map(function(z){return {f:!!z.forceDone};}),
         pray:PRAYERS.map(function(p){return {n:p.n,d:!!p._done};}),
         areas:AREAS, anum:areaCounter, groups:GROUPS, admin:adminMode, showAll:showAllDots,
-        roster:(typeof ROSTER!=="undefined"?ROSTER:[]), pins:(typeof PINS!=="undefined"?PINS:{})
+        roster:(typeof ROSTER!=="undefined"?ROSTER:[])
       }));
     }catch(e){}
     if(typeof azQueue==="function") azQueue();
@@ -1448,18 +1446,18 @@ function powerHtml(){
 }
 function powerLinksHtml(){
   let h='<div class="ahead" style="margin-top:0">Captain links</div>';
-  h+='<div style="font-size:11px;color:#64748b;margin-bottom:8px">Give each captain a 6-digit PIN, then send them their link and the PIN as two separate texts. They type the PIN once on their phone and the app stays signed in there until you send a new link. Set a new PIN any time to ask for a fresh sign-in.</div>';
+  h+='<div style="font-size:11px;color:#64748b;margin-bottom:8px">Give each captain a 6-digit PIN, then send them their link and the PIN as two separate texts. They type the PIN once on their phone and the app stays signed in there until you send a new link. The PIN is checked on the server, and 5 wrong tries locks the bus for 15 minutes. Set a new PIN any time to ask for a fresh sign-in.</div>';
   Object.keys(BUS_TERR).sort(function(a,b){return (+a)-(+b);}).forEach(function(bn){
     const c=BUS_COLORS[bn]||"#888888";
     const pin=(PINS&&PINS[bn])||"";
-    const q="?bus="+bn+(pin?"&p="+pinHash(bn,pin):"")+(azEnabled()?"&az="+encodeURIComponent(btoa(JSON.stringify(AZ.cfg))):"");
+    const q="?bus="+bn;
     const link=location.origin+location.pathname+q;
     h+='<div class="pw" style="margin:6px 0">';
     h+='<div style="display:flex;align-items:center;gap:8px"><span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:'+c+';flex:0 0 12px"></span><b style="font-size:13px">Bus '+bn+'</b></div>';
     h+='<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0 2px"><input id="pinIn'+bn+'" inputmode="numeric" maxlength="6" value="'+escA(pin)+'" placeholder="6-digit PIN" style="width:120px;padding:5px 8px;border:1.5px solid #cbd5e1;border-radius:8px;font-size:13px;text-align:center;letter-spacing:2px"><button class="cbtn" style="padding:4px 10px;font-size:11px" onclick="saveBusPin(\''+bn+'\')">Save PIN</button></div>';
     h+='<div style="font-size:11px;color:#64748b;word-break:break-all;margin:4px 0">'+link+'</div>';
     h+='<div style="display:flex;gap:6px;flex-wrap:wrap;margin:4px 0"><button class="cbtn" style="padding:3px 8px;font-size:11px" onclick="copyBusLink(\''+q+'\')">Copy captain link</button><button class="cbtn" style="padding:3px 8px;font-size:11px" onclick="window.open(location.origin+location.pathname+\''+q+'\',\'_blank\')">Open</button></div>';
-    h+='<div style="font-size:11px;color:'+(pin?"#166534":"#94a3b8")+'">'+(pin?"PIN "+pin+" - text this to the captain separately, never with the link.":"No PIN yet: this link opens without a sign-in.")+'</div>';
+    h+='<div style="font-size:11px;color:'+(pin?"#166534":"#94a3b8")+'">'+(pin?"PIN "+pin+" - text this to the captain separately, never with the link.":"No PIN yet: set a PIN before sending this link.")+'</div>';
     h+='</div>';
   });
   return h;
@@ -1470,6 +1468,11 @@ function saveBusPin(bn){
   if(v&&v.length!==6){ alert("The PIN must be 6 digits."); return; }
   if(v) PINS[bn]=v; else delete PINS[bn];
   saveState(); rerenderPanel();
+  if(azEnabled()&&IS_SUPER&&AZ.cfg&&AZ.cfg.adminKey){
+    azPost({action:"setpin",bus:bn,pin:v||"",adminKey:AZ.cfg.adminKey},function(d){
+      if(!d||!d.ok){ alert("The PIN saved on this phone, but the server did not take it"+((d&&d.error)?": "+d.error:"")+". Captains cannot sign in until it saves there."); }
+    });
+  }
 }
 function powerBackupHtml(){
   let h=adminBackupHtml();
@@ -1485,6 +1488,8 @@ function resetAll(){
   if(confirm("Reset everything saved on this phone and start over? This cannot be undone.")){
     try{ localStorage.removeItem("brm_state_v11"); }catch(e){}
     try{ localStorage.removeItem("brm_state_v10"); }catch(e){}
+    try{ localStorage.removeItem("brm_azure"); }catch(e){}
+    try{ localStorage.removeItem("brm_auth"); }catch(e){}
     location.reload();
   }
 }
@@ -1514,7 +1519,7 @@ function markPopupHtml(i){
   const m=MARKS[i];
   const street=nearestStreetName(HOUSEPTS[i][0],HOUSEPTS[i][1],120)||"";
   const num=HNUM[i]||"";
-  if(num&&street){ h='<h4>House</h4><div style="font-size:13px;color:#0f172a;line-height:1.35;margin:2px 0 4px">'+num+' '+street+'<br>Oklahoma City, OK'+(HZIP[i]?' '+HZIP[i]:'')+'<br>United States</div>'; }
+  if(num&&street){ h='<h4>House</h4><div style="font-size:13px;color:#0f172a;line-height:1.35;margin:2px 0 4px">'+escA(num)+' '+escA(street)+'<br>Oklahoma City, OK'+(HZIP[i]?' '+escA(HZIP[i]):'')+'<br>United States</div>'; }
   else h='<h4>House'+(num?' '+num:'')+(street?' &middot; '+street:'')+'</h4>';
   if(keyMode) h+='<div style="font-size:11px;font-weight:800;color:#47779f;margin:2px 0">Keying for '+fmtDate(keyDate||lastSaturdayISO())+'</div>';
   h+='<div style="font-size:11px;color:#64748b">What happened on this visit? Only commercial buildings stay out of the count.</div>';
@@ -1538,7 +1543,7 @@ function markPopupHtml(i){
     h+=shown.map(function(e){ return '<div style="font-size:12px;color:#334155">'+fmtDate(e.d)+' &middot; '+(e.k?'keyed in &middot; ':'')+(MARK_STYLE[e.o]?MARK_STYLE[e.o].label:e.o)+(e.who?' &middot; '+escA(e.who):'')+'</div>'; }).join("");
     if(m.log.length>3) h+='<div style="font-size:11px;color:#94a3b8">+'+(m.log.length-3)+' earlier</div>';
   }
-  if(m&&m.note) h+='<div class="note">'+m.note+'</div>';
+  if(m&&m.note) h+='<div class="note">'+escA(m.note)+'</div>';
   h+='<button class="pbtn" onclick="markNote('+i+')">Add note</button>';
   if(m&&m.st) h+='<button class="pbtn" onclick="setMark('+i+',null)">Clear mark</button>';
   return h;
@@ -1598,7 +1603,7 @@ function todayISO(){ const d=new Date(); return d.getFullYear()+"-"+String(d.get
 function daysAgoISO(n){ const d=new Date(); d.setDate(d.getDate()-n); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
 const MONS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"], DOWS=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 function fmtDate(ds){ if(!ds) return "Earlier visit"; const p=ds.split("-"); const dt=new Date(+p[0],+p[1]-1,+p[2]); return DOWS[dt.getDay()]+", "+MONS[dt.getMonth()]+" "+(+p[2]); }
-function escA(v){ return String(v==null?"":v).replace(/&/g,"&amp;").replace(/"/g,"&quot;"); }
+function escA(v){ return String(v==null?"":v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;"); }
 let tlFilter="all", tlAll=false;
 const TL_CHIPS=[{k:"all",t:"All"},{k:"wants_to_come",t:"Wants to come"},{k:"not_home",t:"Not home"},{k:"dnv",t:"DNV"},{k:"thinking",t:"Thinking"}];
 function tlSet(f){ tlFilter=f; rerenderPanel(); }
@@ -1666,7 +1671,7 @@ function addMember(gi){
     const name=n.trim(); g.members.push(name);
     const e=rosterEnsure(name);
     saveState(); rerenderPanel();
-    const url=location.origin+location.pathname+"?bus="+BUS_NUM+"&w="+e.id+(azEnabled()?"&az="+encodeURIComponent(btoa(JSON.stringify(AZ.cfg))):"");
+    const url=location.origin+location.pathname+"?bus="+BUS_NUM+"&w="+e.id;
     alert(name+" is in "+g.name+".\n\nTheir private link (opens with no sign-in):\n\n"+url+"\n\nText it to them. Copy it again any time with the link button beside their name.");
   }
 }
@@ -1717,10 +1722,10 @@ function wantsListHtml(){
   return hits.map(function(r){
     const sg=r.sg||{};
     const who=sg.n?sg.n:"No name yet";
-    const contact=(sg.p?" &middot; "+sg.p:"")+(sg.k?" &middot; "+sg.k+(sg.k===1?" kid":" kids"):"");
+    const contact=(sg.p?" &middot; "+escA(sg.p):"")+(sg.k?" &middot; "+escA(sg.k)+(sg.k===1?" kid":" kids"):"");
     const dline=wantTab==="all"?'<span>'+fmtDate(r.last)+'</span>':'<span>added '+fmtDate(r.fd)+'</span>';
     return '<div class="arow"><span style="font-weight:600">'+escA(who)+'</span>'+dline+'</div>'
-      +'<div style="font-size:12px;color:#334155">'+r.addr+contact+'</div>'
+      +'<div style="font-size:12px;color:#334155">'+escA(r.addr)+contact+'</div>'
       +'<div style="margin:4px 0 10px;display:flex;gap:6px"><button class="cbtn" style="padding:3px 8px;font-size:11px" onclick="showOnMap('+r.i+')">Show on map</button>'
       +'<button class="cbtn" style="padding:3px 8px;font-size:11px" onclick="copyForApp('+r.i+')">Copy for bus app</button></div>';
   }).join("");
@@ -1737,7 +1742,7 @@ function timelineHtml(){
   return items.map(function(e){
     const nm=(e.o==="wants_to_come"&&MARKS[e.i].sg&&MARKS[e.i].sg.n)?" &middot; "+escA(MARKS[e.i].sg.n):"";
     return '<div class="arow"><span>'+fmtDate(e.d)+'</span><span>'+(e.k?'keyed in &middot; ':'')+(MARK_STYLE[e.o]?MARK_STYLE[e.o].label:e.o)+(e.who?' &middot; '+escA(e.who):'')+'</span></div>'
-      +'<div style="font-size:11px;color:#64748b">'+houseAddr(e.i)+nm+'</div>';
+      +'<div style="font-size:11px;color:#64748b">'+escA(houseAddr(e.i))+nm+'</div>';
   }).join("");
 }
 function areaHomeCount(a){
@@ -1807,22 +1812,27 @@ const IS_CAPTAIN=BUS_NUM>0;
 const IS_SUPER=!IS_CAPTAIN&&!WORKER_DEMO;
 /* ---- v23: captain PIN sign-in, worker links, Azure sync ---- */
 const WORKER_ID=(function(){try{return URLQ.get("w")||"";}catch(e){return "";}})();
-const LINK_PIN=(function(){try{return URLQ.get("p")||"";}catch(e){return "";}})();
+/* captain PINs are checked on the server now; links carry no PIN hash */
 let PINS=(function(){try{return JSON.parse(localStorage.getItem("brm_pins")||"{}")||{};}catch(e){return{};}})();
 let ROSTER=(function(){try{return JSON.parse(localStorage.getItem("brm_roster")||"[]")||[];}catch(e){return [];}})();
 let AUTH=(function(){try{return JSON.parse(localStorage.getItem("brm_auth")||"{}")||{};}catch(e){return{};}})();
 let WORKER_NAME="Worker";
 let CURRENT_WHO=WORKER_ID?"Worker":(IS_CAPTAIN?"Captain":"");
-let AZCfg=null;
-try{ const azIn=URLQ.get("az"); if(azIn){ const c=JSON.parse(atob(decodeURIComponent(azIn))); if(c&&c.url){ AZCfg=c; } } }catch(e){}
+const AZ_DEFAULT_URL=""; /* filled at deploy time with the function's https://....azurewebsites.net/api/visits */
 const AZ={ cfg:(function(){try{return JSON.parse(localStorage.getItem("brm_azure")||"null");}catch(e){return null;}})(), timer:null, busy:false };
-if(AZCfg&&AZCfg.url){ AZ.cfg=AZCfg; try{ localStorage.setItem("brm_azure",JSON.stringify(AZCfg)); }catch(e){} }
+if(WORKER_ID&&URLQ.get("k")){ try{ const a=Object.assign({},AUTH||{},{_w:{t:String(URLQ.get("k")).replace(/[^A-Za-z0-9]/g,"")}}); AUTH=a; localStorage.setItem("brm_auth",JSON.stringify(a)); }catch(e){} }
 function pinHash(bus,pin){ let h=5381; const s=String(bus)+":"+String(pin); for(let i=0;i<s.length;i++){ h=((h<<5)+h+s.charCodeAt(i))>>>0; } return ("0000000"+h.toString(16)).slice(-8); }
 function authNeeded(){
   if(!IS_CAPTAIN||WORKER_ID) return false;
+  if(!azEnabled()) return false;
   const a=AUTH[BUS_NUM];
-  if(LINK_PIN) return !(a&&a.k===LINK_PIN&&a.ok);
-  return !!(a&&a.k);
+  return !(a&&a.t);
+}
+function azAuthFields(){
+  if(IS_SUPER) return (AZ.cfg&&AZ.cfg.adminKey)?{adminKey:AZ.cfg.adminKey}:{};
+  if(WORKER_ID){ const t=(AUTH._w&&AUTH._w.t)||""; return t?{token:t}:{}; }
+  if(IS_CAPTAIN){ const a=AUTH[BUS_NUM]; return (a&&a.t)?{token:a.t}:{}; }
+  return {};
 }
 function showPinGate(){
   let ov=document.getElementById("pinGate");
@@ -1833,7 +1843,7 @@ function showPinGate(){
     '<input id="pinGateIn" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" style="width:180px;text-align:center;font-size:24px;letter-spacing:8px;padding:8px;border:1.5px solid #cbd5e1;border-radius:10px">'+
     '<div id="pinGateMsg" style="font-size:12px;color:#b91c1c;min-height:16px;margin-top:6px"></div>'+
     '<button class="cbtn dark" style="padding:9px 22px;font-size:14px;margin-top:4px" onclick="pinGateTry()">Sign in</button>'+
-    '<div style="margin-top:12px;font-size:11px;color:#94a3b8"><a href="'+location.pathname+'" style="color:#94a3b8">Super admin? Use your admin link</a></div>'+
+    '<div style="margin-top:12px;font-size:11px;color:#94a3b8">Trouble signing in? Text your church leader.</div>'+
   '</div>';
   const inp=document.getElementById("pinGateIn");
   inp.addEventListener("keydown",function(e){ if(e.key==="Enter") pinGateTry(); });
@@ -1843,15 +1853,45 @@ function pinGateTry(){
   const inp=document.getElementById("pinGateIn"); if(!inp) return;
   const v=(inp.value||"").replace(/[^0-9]/g,"");
   const msg=document.getElementById("pinGateMsg");
-  const want=LINK_PIN||(AUTH[BUS_NUM]&&AUTH[BUS_NUM].k);
-  if(!want){ pinGatePass(); return; }
-  if(pinHash(String(BUS_NUM),v)===want){
-    AUTH[BUS_NUM]={k:want,ok:true};
-    try{ localStorage.setItem("brm_auth",JSON.stringify(AUTH)); }catch(e){}
-    pinGatePass();
-  } else { if(msg) msg.textContent="That PIN does not match. Try again."; inp.value=""; try{inp.focus();}catch(e){} }
+  if(!azEnabled()){ pinGatePass(); return; }
+  if(msg) msg.textContent="Checking the PIN...";
+  azPost({action:"login",bus:BUS_NUM,pin:v},function(d){
+    if(d&&d.ok&&d.token){
+      AUTH[BUS_NUM]={t:d.token,ok:true};
+      try{ localStorage.setItem("brm_auth",JSON.stringify(AUTH)); }catch(e){}
+      pinGatePass();
+    } else if(d&&d.locked){ if(msg) msg.textContent="Too many wrong tries. Wait 15 minutes and try again."; inp.value=""; }
+    else { if(msg) msg.textContent=(d&&d.error)||"That PIN does not match. Try again."; inp.value=""; try{inp.focus();}catch(e){} }
+  });
 }
 function pinGatePass(){ const o=document.getElementById("pinGate"); if(o&&o.parentNode) o.parentNode.removeChild(o); }
+function showAdminGate(){
+  let ov=document.getElementById("adminGate");
+  if(!ov){ ov=document.createElement("div"); ov.id="adminGate"; ov.style.cssText="position:fixed;inset:0;z-index:7000;background:#f1f5f9;display:flex;align-items:center;justify-content:center;padding:20px"; document.body.appendChild(ov); }
+  ov.innerHTML='<div style="background:#fff;border:1.5px solid #cbd5e1;border-radius:16px;box-shadow:0 8px 30px rgba(0,0,0,.18);max-width:360px;width:100%;padding:22px;text-align:center">'+
+    '<div style="font-weight:800;font-size:17px;color:#47779f">Admin sign-in</div>'+
+    '<div style="font-size:12.5px;color:#475569;margin:6px 0 12px">Type the admin key for the sync side. You only do this once on this phone.</div>'+
+    '<input id="adminGateIn" type="password" autocomplete="current-password" style="width:220px;text-align:center;font-size:14px;padding:8px;border:1.5px solid #cbd5e1;border-radius:10px">'+
+    '<div id="adminGateMsg" style="font-size:12px;color:#b91c1c;min-height:16px;margin-top:6px"></div>'+
+    '<button class="cbtn dark" style="padding:9px 22px;font-size:14px;margin-top:4px" onclick="adminGateTry()">Sign in</button>'+
+  '</div>';
+  const inp=document.getElementById("adminGateIn");
+  inp.addEventListener("keydown",function(e){ if(e.key==="Enter") adminGateTry(); });
+  setTimeout(function(){ try{inp.focus();}catch(e){} },200);
+}
+function adminGateTry(){
+  const inp=document.getElementById("adminGateIn"); if(!inp) return;
+  const k=(inp.value||"").trim();
+  const msg=document.getElementById("adminGateMsg");
+  if(!k){ if(msg) msg.textContent="Type the admin key first."; return; }
+  const finish=function(){
+    AZ.cfg=Object.assign({},AZ.cfg||{},{adminKey:k});
+    try{ localStorage.setItem("brm_azure",JSON.stringify(AZ.cfg)); }catch(e){}
+    const o=document.getElementById("adminGate"); if(o&&o.parentNode) o.parentNode.removeChild(o);
+  };
+  if(azEnabled()&&AZ.cfg&&AZ.cfg.url){ if(msg) msg.textContent="Checking the key..."; azPost({action:"adminping",adminKey:k},function(d){ if(d&&d.ok){ finish(); } else { if(msg) msg.textContent="That admin key did not match the server."; inp.value=""; try{inp.focus();}catch(e){} } }); }
+  else finish();
+}
 function workerModeUi(){
   try{
     document.querySelectorAll(".seg button[data-s='workers'],.seg button[data-s='admin'],.seg button[data-s='power']").forEach(function(b){ b.remove(); });
@@ -1870,26 +1910,31 @@ function rosterEnsure(name){ let e=rosterByName(name); if(!e){ e={id:"w"+Math.ra
 function copyWorkerLink(gi,mi){
   const g=GROUPS[gi]; const name=g&&g.members[mi]; if(!name) return;
   const e=rosterEnsure(name);
-  const url=location.origin+location.pathname+"?bus="+BUS_NUM+"&w="+e.id+(azEnabled()?"&az="+encodeURIComponent(btoa(JSON.stringify(AZ.cfg))):"");
-  if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(url).then(function(){ alert("Link for "+name+" copied. Text it to them. Everything they mark is tagged with their name."); },function(){ window.prompt("Copy this link for "+name+":",url); }); }
-  else window.prompt("Copy this link for "+name+":",url);
+  const hand=function(url){ if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(url).then(function(){ alert("Link for "+name+" copied. Text it to them. Everything they mark is tagged with their name."); },function(){ window.prompt("Copy this link for "+name+":",url); }); } else window.prompt("Copy this link for "+name+":",url); };
+  if(azEnabled()&&IS_SUPER&&AZ.cfg&&AZ.cfg.adminKey){
+    azPost({action:"addtoken",bus:BUS_NUM,role:"worker",who:name,adminKey:AZ.cfg.adminKey},function(d){
+      if(d&&d.ok&&d.token){ hand(location.origin+location.pathname+"?bus="+BUS_NUM+"&w="+e.id+"&k="+d.token); }
+      else { alert("Could not create the worker key"+((d&&d.error)?": "+d.error:"")+". The link will work without sync."); hand(location.origin+location.pathname+"?bus="+BUS_NUM+"&w="+e.id); }
+    });
+  } else hand(location.origin+location.pathname+"?bus="+BUS_NUM+"&w="+e.id);
 }
 /* ---- Azure sync client ---- */
-function azEnabled(){ return !!(AZ.cfg&&AZ.cfg.url); }
+function azEnabled(){ return !!((AZ.cfg&&AZ.cfg.url)||AZ_DEFAULT_URL); }
 function azStamp(){ try{ return JSON.parse(localStorage.getItem("brm_sync")||"{}")||{}; }catch(e){ return {}; } }
 function azSetStamp(v){ try{ localStorage.setItem("brm_sync",JSON.stringify(v)); }catch(e){} }
 function azSaveCfg(){
   const u=(document.getElementById("azUrl")||{}).value||""; const k=(document.getElementById("azKey")||{}).value||"";
-  AZ.cfg={url:u.trim().replace(/\/+$/,""), key:k.trim()};
+  AZ.cfg={url:u.trim().replace(/\/+$/,""), adminKey:k.trim()};
   try{ localStorage.setItem("brm_azure",JSON.stringify(AZ.cfg)); }catch(e){}
   azRenderStatus(); rerenderPanel();
 }
 function azPost(payload,cb){
   if(!azEnabled()){ if(cb)cb({error:"not set up"}); return; }
-  let url=AZ.cfg.url;
-  if(AZ.cfg.key){ url+=(url.indexOf("?")>=0?"&":"?")+"code="+encodeURIComponent(AZ.cfg.key); }
+  let url=(AZ.cfg&&AZ.cfg.url)||AZ_DEFAULT_URL;
+  if(!url){ if(cb)cb({error:"not set up"}); return; }
+  const pload=Object.assign({},payload,azAuthFields());
   try{
-    fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)})
+    fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(pload)})
       .then(function(r){ return r.text(); })
       .then(function(tx){ let d=null; try{ d=JSON.parse(tx); }catch(e){} if(!d) d={error:"bad response"}; if(cb)cb(d); })
       .catch(function(e){ if(cb)cb({error:String(e&&e.message||e)}); });
@@ -1951,12 +1996,13 @@ function azPull(cb){
 }
 function azSyncNow(){
   azRenderStatus("Syncing...");
-  azPush(function(p){
-    azPull(function(g){
+  azPull(function(g){
+    if(g&&g.error==="busy"){ azRenderStatus("Still sending the last change; try again in a moment."); return; }
+    if(!(g&&g.ok)){ azRenderStatus("Could not read the latest from the server"+((g&&g.error)?": "+g.error:"")+". Nothing was sent or overwritten."); return; }
+    azPush(function(p){
       if(p&&p.error==="busy"){ azRenderStatus("Still sending the last change; try again in a moment."); return; }
-      if(p&&p.ok&&g){ azRenderStatus("Synced: pushed and pulled."); }
-      else if(p&&p.ok){ azRenderStatus("Pushed, but the pull did not answer."); }
-      else { azRenderStatus("Push did not go through"+(p&&p.error?": "+p.error:".")); }
+      if(p&&p.ok){ azRenderStatus("Synced: read the latest, then pushed."); }
+      else { azRenderStatus("Read went fine, but the push did not go through"+((p&&p.error)?": "+p.error:".")); }
     });
   });
 }
@@ -1972,12 +2018,12 @@ function azurePowerHtml(){
   h+='<div style="font-size:11px;color:#64748b;margin-bottom:8px">Connects this app to the visits table in your Azure storage account through a tiny go-between function. Once it is set up, marks made on any phone flow into the table and every phone pulls the latest. Until then everything still saves on each phone, as it does now.</div>';
   h+='<div style="display:flex;flex-direction:column;gap:6px;max-width:520px">';
   h+='<input id="azUrl" style="padding:8px 10px;border:1.5px solid #cbd5e1;border-radius:10px;font-size:13px" placeholder="Function URL (https://....azurewebsites.net/api/visits)" value="'+escA(c.url||"")+'">';
-  h+='<input id="azKey" type="password" style="padding:8px 10px;border:1.5px solid #cbd5e1;border-radius:10px;font-size:13px" placeholder="Function key" value="'+escA(c.key||"")+'">';
+  h+='<input id="azKey" type="password" style="padding:8px 10px;border:1.5px solid #cbd5e1;border-radius:10px;font-size:13px" placeholder="Admin key (yours only, never goes in links)" value="'+escA(c.adminKey||"")+'">';
   h+='</div>';
   h+='<div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0"><button class="cbtn" style="padding:7px 14px" onclick="azSaveCfg()">Save</button><button class="cbtn" style="padding:7px 14px" onclick="azTest()">Test connection</button><button class="cbtn" style="padding:7px 14px" onclick="azSyncNow()">Sync now</button></div>';
   h+='<div id="azStatus" style="font-size:12px;color:#334155;margin:4px 0"></div>';
   h+='<div id="azMsg" style="font-size:12px;color:#64748b;margin:2px 0"></div>';
-  h+='<div style="font-size:11px;color:#94a3b8;margin-top:8px">Setup: create a Function App in the Azure portal, add one HTTP-trigger function, paste the visits-api code from the repo, give it your storage connection string and an admin key, allow this site in CORS, then paste its URL and key here.</div>';
+  h+='<div style="font-size:11px;color:#94a3b8;margin-top:8px">Setup: create a Function App in the Azure portal, add one HTTP-trigger function, paste the visits-api code from the repo, give it your storage connection string and an admin key, set the function to anonymous auth and allow this site in CORS, then paste its URL here and type the admin key below. The key never goes into links.</div>';
   h+='<div class="ahead" style="margin-top:14px">What syncs</div>';
   h+='<div style="font-size:11px;color:#64748b">House marks, visit history, notes, house numbers, signups, and the worker roster. Pulls happen when the app opens; pushes go out within a few seconds of any change.</div>';
   setTimeout(azRenderStatus,80);
@@ -2020,6 +2066,7 @@ buildZoneHouses();
 renderChips(); initMap(); try{ if(!localStorage.getItem("brm_seen_tips_v1")) showTips(); }catch(e){}
 if(WORKER_ID){ workerModeUi(); }
 else if(authNeeded()){ showPinGate(); }
+else if(IS_SUPER&&!(AZ.cfg&&AZ.cfg.adminKey)){ showAdminGate(); }
 if(WORKER_ID){
   try{
     const c=document.getElementById("counts");
