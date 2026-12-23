@@ -9,7 +9,7 @@
   html,body{margin:0;padding:0;height:100%;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f1f5f9}
   #map{position:absolute;inset:0}
   .bar{position:absolute;left:8px;right:8px;z-index:1000;background:rgba(255,255,255,.95);border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,.18);padding:8px 12px}
-  #topbar{top:8px}
+  #topbar{top:8px;z-index:2600}
   #topbar h1{font-size:15px;margin:0 0 2px;color:#3c6387}
   #topbar .counts{font-size:12px;color:#475569}
   #topbar .row2{display:flex;align-items:center;gap:8px;margin-top:4px;flex-wrap:wrap}
@@ -348,6 +348,12 @@ function nearestHouse(lat,lng,maxM){
   }
   return bi>=0?{i:bi,lat:HOUSEPTS[bi][0],lng:HOUSEPTS[bi][1],d:bd}:null;
 }
+function houseInBusTerritory(i){
+  if(typeof IS_CAPTAIN==="undefined"||!IS_CAPTAIN||!HOUSEPTS[i]) return true;
+  const terr=(typeof BUS_TERR!=="undefined")&&BUS_TERR[String(BUS_NUM)];
+  if(!terr) return true;
+  return pip(HOUSEPTS[i][0],HOUSEPTS[i][1],terr[0]);
+}
 function nearestStreetName(lat,lng,maxM){
   let best=null,bd=maxM;
   const dx0=111320*Math.cos(lat*Math.PI/180), dy0=111320;
@@ -621,9 +627,9 @@ function initMap(){
   if(!WORKER_DEMO)edge(35.4850,-97.5148,"I-235 / US-77 &middot; east edge");
   if(!WORKER_DEMO)edge(35.4576,-97.5410,"I-40 / W Reno Ave &middot; south edge");
   if(!WORKER_DEMO)edge(35.4830,-97.5790,"I-44 &middot; west edge");
-  map.on("click",e=>{ if(tool==="circle") addCirclePoint(e.latlng); else if(tool==="mark") maybeMarkHouse(e.latlng); else if(WORKER_DEMO) workerTapMark(e); });
+  map.on("click",e=>{ if(tool==="circle") addCirclePoint(e.latlng); else if(tool==="mark") maybeMarkHouse(e.latlng); else workerTapMark(e); });
   map.on("zoomend",function(){ if(dotsVisible()!==lastDotsState) renderMarks(); });
-  if(WORKER_DEMO){try{
+  try{
     let _wTouchAt=0,_wTouchHadPopup=false;
     const wTouch=()=>{ _wTouchAt=Date.now(); _wTouchHadPopup=!!map._popup; };
     map.on("mousedown",wTouch); map.on("touchstart",wTouch);
@@ -633,9 +639,9 @@ function initMap(){
       if(!dotsVisible())return;
       const snap=(_wTouchHadPopup&&Date.now()-_wTouchAt<700)?15:30;
       const h=nearestHouse(e.latlng.lat,e.latlng.lng,snap);
-      if(h)openMarkPopup(h.i);
+      if(h&&houseInBusTerritory(h.i))openMarkPopup(h.i);
     };
-  }catch(e){}}
+  }catch(e){}
   updateCounts();
   refreshStreetLines();
   renderMarks();
@@ -992,7 +998,7 @@ function keyBarShow(a){
   let bar=document.getElementById("keyBar");
   if(!bar){
     bar=document.createElement("div"); bar.id="keyBar";
-    bar.style.cssText="position:fixed;top:0;left:0;right:0;z-index:1400;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;background:#47779f;color:#fff;font-size:14px;font-weight:700;box-shadow:0 2px 8px rgba(0,0,0,.3)";
+    bar.style.cssText="position:fixed;top:0;left:0;right:0;z-index:2800;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;background:#47779f;color:#fff;font-size:14px;font-weight:700;box-shadow:0 2px 8px rgba(0,0,0,.3)";
     document.body.appendChild(bar);
   }
   bar.innerHTML='<span>Keying Area '+a.id+' &middot; '+fmtDate(keyDate||lastSaturdayISO())+' &middot; tap houses on the map</span><button onclick="keyDone()" style="all:unset;cursor:pointer;background:#fff;color:#47779f;font-weight:800;font-size:13px;padding:6px 14px;border-radius:8px">Done</button>';
@@ -1298,8 +1304,8 @@ function busGaugeSvg(bn,st,w){
   const outline=has?col:col; const dash=has?"":' stroke-dasharray="6 5"';
   return '<svg viewBox="0 0 200 112" width="'+w+'" height="'+Math.round(w*0.56)+'" style="display:block;max-width:100%" role="img" aria-label="Bus '+bn+' progress gauge">'
     +'<path d="M16 88 L16 46 Q16 34 28 34 L142 34 L168 42 Q182 47 182 58 L182 86 Q182 90 178 90 L20 90 Q16 90 16 88 Z" fill="#fff" stroke="'+outline+'" stroke-width="3.2"'+dash+' stroke-linejoin="round"/>'
-    +'<rect x="24" y="40" width="112" height="13" rx="4" fill="#e3edf5"/>'
-    +'<polygon points="150,38 166,44 176,51 150,51" fill="#e3edf5"/>'
+    +'<rect x="24" y="40" width="112" height="13" rx="4" fill="'+(BUS_COLORS2[String(bn)]||"#e3edf5")+'"/>'
+    +'<polygon points="150,38 166,44 176,51 150,51" fill="'+(BUS_COLORS2[String(bn)]||"#e3edf5")+'"/>'
     +'<text x="97" y="62" text-anchor="middle" font-size="21" font-weight="800" fill="'+(pct!=null?col:"#94a3b8")+'" font-family="Arial,Helvetica,sans-serif">'+pctTxt+'</text>'
     +chunks
     +'<circle cx="52" cy="91" r="10" fill="#334155"/><circle cx="52" cy="91" r="3.6" fill="#94a3b8"/>'
@@ -1381,7 +1387,7 @@ function busesHtml(){
   let h=busLineupHtml();
   h+='<div style="margin:2px 0 10px"><button class="cbtn" style="padding:4px 10px;font-size:12px" onclick="openPrintGuide()">Print captain &amp; worker guide</button></div>';
   h+='<div class="ahead" style="margin-top:4px">All bus areas</div>';
-  h+='<div style="font-size:11px;color:#64748b;margin-bottom:6px">Rough territory outlines read from the 2026 print map. Tap a bus on the map or a chip below to open its area on the Map tab. Colors are placeholders until the official list lands.</div>';
+  h+='<div style="font-size:11px;color:#64748b;margin-bottom:6px">Rough territory outlines read from the 2026 print map. Tap a bus on the map or a chip below to open its area on the Map tab. Colors are the official colors for each route.</div>';
   h+='<div id="busmap" style="height:58vh;min-height:340px;border:1.5px solid #cbd5e1;border-radius:12px;background:#eef2f7"></div>';
   h+='<div style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 4px">';
   Object.keys(BUS_TERR).sort(function(a,b){return (+a)-(+b);}).forEach(function(bn){
@@ -1494,10 +1500,17 @@ function resetAll(){
   }
 }
 function clearAllMarks(){
-  if(!confirm("Clear every visit mark on this device? Your areas, groups, workers, and PINs stay.")) return;
-  Object.keys(MARKS).forEach(function(k){ delete MARKS[k]; });
+  if(!confirm("Clear every visit mark on this device? Do-not-visit and commercial marks are kept, and your areas, groups, workers, and PINs stay.")) return;
+  const nowT=Date.now(), kept={};
+  Object.keys(MARKS).forEach(function(k){
+    const m=MARKS[k];
+    if(m&&(m.st==="dnv"||m.st==="commercial")) kept[k]=m;
+    else if(m) kept[k]={cleared:1,mts:nowT};
+  });
+  MARKS=kept;
   saveState(); renderMarks(); try{ rerenderPanel(); }catch(e){}
-  alert("Visit marks cleared on this device. Use Sync now in the Azure sync panel to clear them everywhere.");
+  try{ azQueue(); }catch(e){}
+  alert("Visit marks cleared on this device. Do-not-visit and commercial marks were kept. Use Sync now in the Azure sync panel to clear them everywhere.");
 }
 function renderMarks(){
   const vis=dotsVisible(); lastDotsState=vis;
@@ -1574,11 +1587,13 @@ function lookupHouseNum(i){
 function setHnum(i,v){
   v=(v||"").trim();
   if(v) HNUM[i]=v; else delete HNUM[i];
+  if(MARKS[i]) MARKS[i].mts=Date.now();
   saveState(); openMarkPopup(i);
 }
 function maybeMarkHouse(latlng){
   const h=nearestHouse(latlng.lat,latlng.lng,30);
   if(!h){ alert("No house right there. Tap directly on a building."); setTool(null); return; }
+  if(!houseInBusTerritory(h.i)){ alert("That house is outside bus "+BUS_NUM+"'s area."); setTool(null); return; }
   openMarkPopup(h.i);
   setTool(null);
 }
@@ -1587,16 +1602,17 @@ function setMark(i,st){
   if(st){
     if(!MARKS[i]) MARKS[i]={};
     MARKS[i].st=st;
+    MARKS[i].mts=Date.now();
     if(!MARKS[i].log) MARKS[i].log=[];
     const last=MARKS[i].log[MARKS[i].log.length-1];
     if(!(last&&last.o===st&&last.d===ed)) MARKS[i].log.push({d:ed,o:st,k:keyMode?1:undefined,who:(typeof CURRENT_WHO!=="undefined"&&CURRENT_WHO)?CURRENT_WHO:undefined,t:Date.now()});
-  } else { if(MARKS[i]) MARKS[i].st=null; }
+  } else { if(MARKS[i]) MARKS[i]={cleared:1,mts:Date.now()}; }
   renderMarks(); refreshZones(); updateProgress(); updateCounts(); saveState();
   openMarkPopup(i);
 }
 function markNote(i){
   const t=prompt("Note for this house:",(MARKS[i]&&MARKS[i].note)||"");
-  if(t!==null){ if(!MARKS[i]){ MARKS[i]={st:"note",log:[]}; MARKS[i].log.push({d:todayISO(),o:"note",who:(typeof CURRENT_WHO!=="undefined"&&CURRENT_WHO)?CURRENT_WHO:undefined,t:Date.now()}); } MARKS[i].note=t; renderMarks(); refreshZones(); updateProgress(); saveState(); }
+  if(t!==null){ if(!MARKS[i]){ MARKS[i]={st:"note",log:[]}; MARKS[i].log.push({d:todayISO(),o:"note",who:(typeof CURRENT_WHO!=="undefined"&&CURRENT_WHO)?CURRENT_WHO:undefined,t:Date.now()}); } MARKS[i].note=t; MARKS[i].mts=Date.now(); renderMarks(); refreshZones(); updateProgress(); saveState(); }
 }
 /* ---- v11: dated visit history, signup form, wants list, timeline ---- */
 function todayISO(){ const d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
@@ -1644,6 +1660,7 @@ function saveSignup(i){
   const n=g("sgN"), p=g("sgP"), k=g("sgK").replace(/[^0-9]/g,"");
   if(!MARKS[i]) MARKS[i]={};
   MARKS[i].sg={n:n,p:p,k:k?+k:""};
+  MARKS[i].mts=Date.now();
   saveState(); openMarkPopup(i);
 }
 function showOnMap(i){
@@ -1792,7 +1809,7 @@ function showTips(){
   if(!ov){ ov=document.createElement("div"); ov.id="tipsOv"; ov.style.cssText="position:fixed;inset:0;z-index:6000;background:rgba(15,23,42,.55);display:flex;align-items:flex-end;justify-content:center;padding:14px"; document.body.appendChild(ov); }
   ov.innerHTML='<div style="background:#fff;border-radius:14px;max-width:560px;width:100%;max-height:78%;overflow:auto;padding:16px;font-size:13px;color:#0f172a;line-height:1.5">'+
     '<div style="font-weight:800;font-size:16px;color:#47779f;margin-bottom:6px">Quick tips</div>'+
-    (WORKER_DEMO?'<div style="margin:5px 0"><b>Mark a house:</b> tap a home on the map, marked or not, then pick the outcome.</div>':'<div style="margin:5px 0"><b>Mark a house:</b> tap any house dot on the map, then pick the outcome.</div>')+
+    (WORKER_DEMO?'<div style="margin:5px 0"><b>Mark a house:</b> tap a home on the map, marked or not, then pick the outcome.</div>':'<div style="margin:5px 0"><b>Mark a house:</b> tap a home on the map, marked or not, then pick the outcome.</div>')+
     (WORKER_DEMO?'<div style="margin:5px 0"><b>Find your area:</b> tap an area label on the map to see its homes and progress.</div>':'<div style="margin:5px 0"><b>Circle an area:</b> tap the button, then tap two opposite corners. The rectangle saves itself. Odd-shaped area? Undo right after and tap each corner.</div>')+
     (WORKER_DEMO?'<div style="margin:5px 0"><b>Your areas:</b> the colored outlines are your group\'s areas. Tap an area label to see its homes and progress.</div>'
     :'<div style="margin:5px 0"><b>Workers:</b> the Workers tab shows only your group\'s areas. Workers leave Admin mode off.</div>'+
@@ -1952,7 +1969,7 @@ function azTest(){
 }
 function azMarkRows(){
   const rows=[];
-  Object.keys(MARKS).forEach(function(k){ const m=MARKS[k]; if(!m) return; rows.push({i:+k, st:m.st||"", log:m.log||[], note:m.note||"", hn:HNUM[k]||"", hz:HZIP[k]||"", sg:m.sg||null}); });
+  Object.keys(MARKS).forEach(function(k){ const m=MARKS[k]; if(!m) return; rows.push({i:+k, st:m.st||"", log:m.log||[], note:m.note||"", hn:HNUM[k]||"", hz:HZIP[k]||"", sg:m.sg||null, mts:m.mts||0, cleared:m.cleared||0}); });
   return rows;
 }
 function azQueue(){ if(!azEnabled()) return; if(AZ.timer) clearTimeout(AZ.timer); AZ.timer=setTimeout(function(){ AZ.timer=null; azPush(function(){}); },8000); }
@@ -1977,10 +1994,14 @@ function azMergeMark(m,r){
   (m.log||[]).forEach(function(e){ if(!best||((e.t||0)>(best.t||0))) best=e; });
   if(best&&best.o&&m.st!==best.o){ m.st=best.o; changed=true; }
   if(!m.st&&r.st&&r.st!==m.st){ m.st=r.st; changed=true; }
-  if(r.note&&!m.note){ m.note=r.note; changed=true; }
-  if(r.hn&&!HNUM[String(r.i)]){ HNUM[String(r.i)]=r.hn; changed=true; }
-  if(r.hz&&!HZIP[String(r.i)]){ HZIP[String(r.i)]=r.hz; changed=true; }
-  if(r.sg&&!m.sg){ m.sg=r.sg; changed=true; }
+  const rm=r.mts||0, lm=m.mts||0;
+  if(rm>lm){
+    if((r.note||"")!==(m.note||"")){ if(r.note||m.note){ m.note=r.note||""; changed=true; } }
+    if(r.hn&&r.hn!==(HNUM[String(r.i)]||"")){ HNUM[String(r.i)]=r.hn; changed=true; }
+    if(r.hz&&r.hz!==(HZIP[String(r.i)]||"")){ HZIP[String(r.i)]=r.hz; changed=true; }
+    if((r.sg||null)!==(m.sg||null)){ m.sg=r.sg||null; changed=true; }
+    m.mts=rm; changed=true;
+  }
   return changed;
 }
 function azPull(cb){
@@ -1988,7 +2009,25 @@ function azPull(cb){
   azPost({action:"pull",bus:(typeof IS_CAPTAIN!=="undefined"&&IS_CAPTAIN)?BUS_NUM:0},function(d){
     if(d&&d.ok){
       let changed=false;
-      (d.rows||[]).forEach(function(r){ const k=String(r.i); const m=MARKS[k]||{}; if(azMergeMark(m,r)){ MARKS[k]=m; changed=true; } });
+      (d.rows||[]).forEach(function(r){
+        const k=String(r.i); const m=MARKS[k];
+        if(r.cleared){
+          const rm=r.mts||0;
+          let lt=0;
+          if(m){ (m.log||[]).forEach(function(e){ if((e.t||0)>lt) lt=e.t||0; }); if((m.mts||0)>lt) lt=m.mts; }
+          if(rm>=lt){
+            if(rm>lt){ if(r.hn&&r.hn!==(HNUM[k]||"")){ HNUM[k]=r.hn; } if(r.hz&&r.hz!==(HZIP[k]||"")){ HZIP[k]=r.hz; } }
+            if(!m||!m.cleared||(m.mts||0)!==rm){ MARKS[k]={cleared:1,mts:rm}; changed=true; }
+          }
+          return;
+        }
+        if(m&&m.cleared){
+          if((m.mts||0)>=(r.mts||0)) return;
+          delete m.cleared;
+        }
+        const mm=m||{};
+        if(azMergeMark(mm,r)){ MARKS[k]=mm; changed=true; }
+      });
       if(d.roster&&d.roster.length){
         ROSTER=d.roster; try{ localStorage.setItem("brm_roster",JSON.stringify(ROSTER)); }catch(e){}
         changed=true;
@@ -2023,7 +2062,7 @@ function azRenderStatus(extra){
 }
 function azurePowerHtml(){
   const c=AZ.cfg||{};
-  let h='<div class="ahead" style="margin-top:0">Azure sync <span style="font-size:12px;font-weight:normal;color:#64748b">v30</span></div>';
+  let h='<div class="ahead" style="margin-top:0">Azure sync <span style="font-size:12px;font-weight:normal;color:#64748b">v31</span></div>';
   h+='<div style="font-size:11px;color:#64748b;margin-bottom:8px">Connects this app to the visits table in your Azure storage account through a tiny go-between function. Once it is set up, marks made on any phone flow into the table and every phone pulls the latest. Until then everything still saves on each phone, as it does now.</div>';
   h+='<div style="display:flex;flex-direction:column;gap:6px;max-width:520px">';
   h+='<input id="azUrl" style="padding:8px 10px;border:1.5px solid #cbd5e1;border-radius:10px;font-size:13px" placeholder="Function URL (https://....azurewebsites.net/api/visits)" value="'+escA(c.url||"")+'">';
@@ -2039,7 +2078,9 @@ function azurePowerHtml(){
   return h;
 }
 const BUS_TERR={"1":[[[35.420064,-97.488353],[35.402013,-97.495442],[35.400557,-97.495561],[35.398907,-97.495322],[35.391483,-97.495084],[35.391434,-97.492523],[35.391289,-97.491867],[35.391386,-97.486864],[35.391337,-97.478465],[35.391192,-97.478286],[35.391337,-97.477869],[35.391192,-97.473401],[35.391192,-97.459999],[35.39192,-97.45982],[35.391968,-97.459641],[35.392454,-97.459641],[35.392648,-97.45982],[35.397258,-97.45982],[35.397549,-97.459522],[35.400218,-97.459522],[35.400266,-97.45982],[35.405652,-97.459701],[35.405652,-97.426164],[35.405458,-97.425926],[35.391434,-97.426164],[35.391434,-97.442784],[35.39124,-97.443022],[35.385223,-97.442962],[35.385175,-97.449157],[35.382554,-97.449217],[35.382457,-97.442903],[35.380031,-97.443022],[35.377265,-97.442784],[35.377508,-97.425449],[35.379691,-97.425211],[35.384592,-97.425449],[35.411572,-97.425211],[35.420258,-97.42539],[35.420404,-97.447073],[35.420258,-97.454161],[35.420307,-97.487162],[35.420258,-97.488115]]],"2":[[[35.461974,-97.512986],[35.461807,-97.509822],[35.462057,-97.50972],[35.462223,-97.487267],[35.462472,-97.484103],[35.466962,-97.484205],[35.467045,-97.482368],[35.471535,-97.482368],[35.471618,-97.484205],[35.481927,-97.484103],[35.486001,-97.484409],[35.508781,-97.484613],[35.508864,-97.48543],[35.508282,-97.485736],[35.508448,-97.512679],[35.508032,-97.51319],[35.493649,-97.514108],[35.480929,-97.514312],[35.480763,-97.514619],[35.480181,-97.514619],[35.480015,-97.514312],[35.478768,-97.514312],[35.478684,-97.514619],[35.471285,-97.514619],[35.469789,-97.512781],[35.465881,-97.513496],[35.462223,-97.513394]]],"3":[[[35.420706,-97.566038],[35.420756,-97.55246],[35.420706,-97.550862],[35.420456,-97.550678],[35.420456,-97.550432],[35.420706,-97.550187],[35.420706,-97.53028],[35.4649,-97.529727],[35.4655,-97.530588],[35.4656,-97.547975],[35.4654,-97.548036],[35.46535,-97.548651],[35.4651,-97.548773],[35.4651,-97.549081],[35.46495,-97.549142],[35.462247,-97.555777],[35.461396,-97.562167],[35.460746,-97.565608],[35.449635,-97.565608],[35.449585,-97.565792],[35.440876,-97.565669],[35.440826,-97.565976],[35.440626,-97.565976],[35.440526,-97.565669],[35.440275,-97.565669],[35.440175,-97.566038],[35.439975,-97.566038],[35.439925,-97.565669],[35.430716,-97.565731],[35.430616,-97.565976],[35.430065,-97.565731],[35.429965,-97.566038],[35.429765,-97.566038],[35.429715,-97.565731],[35.421607,-97.565792],[35.421557,-97.566038],[35.421357,-97.566038],[35.421307,-97.565792],[35.421006,-97.565792],[35.420906,-97.566038]]],"5":[[[35.46199,-97.49098],[35.46238,-97.4869],[35.46332,-97.48547],[35.46337,-97.48266],[35.46433,-97.47778],[35.46426,-97.47226],[35.4652,-97.47036],[35.46517,-97.46323],[35.46432,-97.46083],[35.46387,-97.42498],[35.46282,-97.42389],[35.44392,-97.42348],[35.42086,-97.42362],[35.42064,-97.4871],[35.42103,-97.48798],[35.42385,-97.48702],[35.42981,-97.48723],[35.43125,-97.48642],[35.43389,-97.48628],[35.43656,-97.48777],[35.4375,-97.48772],[35.43935,-97.48949],[35.44906,-97.49025],[35.45034,-97.48769],[35.45119,-97.48804],[35.45268,-97.49008],[35.45374,-97.48947],[35.45489,-97.48953],[35.45841,-97.49094]]],"6":[[[35.362629,-97.530937],[35.362413,-97.530672],[35.332621,-97.530672],[35.332405,-97.530407],[35.319452,-97.530672],[35.319236,-97.530407],[35.31902,-97.495481],[35.318589,-97.495217],[35.318373,-97.491777],[35.318804,-97.491512],[35.31902,-97.489131],[35.318804,-97.459497],[35.319668,-97.458703],[35.319884,-97.458968],[35.335643,-97.458703],[35.341256,-97.459232],[35.387024,-97.458968],[35.387887,-97.455528],[35.387887,-97.45738],[35.388535,-97.457909],[35.388751,-97.458968],[35.390694,-97.458968],[35.391989,-97.457645],[35.391989,-97.453941],[35.391341,-97.452882],[35.390478,-97.452618],[35.389182,-97.452882],[35.390262,-97.451559],[35.390262,-97.448649],[35.390694,-97.448649],[35.390909,-97.44759],[35.391341,-97.44759],[35.391341,-97.451295],[35.393716,-97.452353],[35.393284,-97.453411],[35.393284,-97.455793],[35.393932,-97.457645],[35.393284,-97.459232],[35.3935,-97.462937],[35.392636,-97.462937],[35.392421,-97.46373],[35.391341,-97.463995],[35.391773,-97.484104],[35.392205,-97.484369],[35.391773,-97.484633],[35.391557,-97.493894],[35.391989,-97.494688],[35.392421,-97.494688],[35.392636,-97.495746],[35.3935,-97.495746],[35.393716,-97.494688],[35.395659,-97.494688],[35.395875,-97.495481],[35.396954,-97.495481],[35.39717,-97.494688],[35.398465,-97.494688],[35.398681,-97.495746],[35.399977,-97.495481],[35.401272,-97.495746],[35.402999,-97.495481],[35.403215,-97.494423],[35.40451,-97.494158],[35.404942,-97.494158],[35.405158,-97.495217],[35.401272,-97.496275],[35.393068,-97.496275],[35.392421,-97.495481],[35.391341,-97.495746],[35.391341,-97.496804],[35.391989,-97.497333],[35.392205,-97.500244],[35.391989,-97.515855],[35.391557,-97.517707],[35.391773,-97.519559],[35.391341,-97.520882],[35.390478,-97.520882],[35.390478,-97.519824],[35.391341,-97.519559],[35.391557,-97.517442],[35.391557,-97.516384],[35.390909,-97.516119],[35.391125,-97.514003],[35.390694,-97.513474],[35.363708,-97.512944],[35.363276,-97.530407],[35.36306,-97.530937]]],"8":[[[35.460743,-97.575552],[35.460189,-97.570563],[35.460836,-97.569996],[35.461205,-97.564666],[35.460466,-97.561831],[35.461298,-97.562171],[35.461298,-97.561264],[35.460651,-97.561264],[35.46139,-97.560811],[35.461575,-97.558316],[35.46333,-97.554347],[35.463053,-97.552873],[35.464438,-97.551512],[35.463977,-97.550378],[35.465085,-97.549358],[35.465085,-97.544708],[35.465824,-97.544141],[35.465824,-97.542667],[35.464993,-97.541873],[35.465732,-97.541873],[35.465639,-97.530874],[35.464623,-97.53008],[35.465362,-97.530307],[35.463792,-97.52475],[35.463053,-97.52475],[35.462683,-97.519647],[35.461852,-97.519194],[35.462037,-97.518287],[35.461852,-97.518967],[35.462683,-97.519307],[35.462129,-97.51806],[35.462683,-97.517833],[35.462683,-97.512503],[35.465455,-97.512276],[35.466101,-97.510802],[35.465916,-97.509782],[35.465085,-97.509782],[35.465085,-97.508648],[35.467025,-97.509668],[35.466563,-97.512276],[35.471182,-97.512957],[35.471921,-97.511936],[35.471551,-97.513184],[35.47266,-97.513637],[35.472752,-97.511936],[35.473676,-97.51205],[35.473676,-97.514091],[35.491967,-97.513524],[35.507948,-97.510349],[35.508225,-97.565573],[35.508779,-97.565914],[35.508225,-97.569542],[35.50998,-97.569656],[35.508317,-97.569769],[35.508317,-97.574645],[35.509795,-97.574759],[35.50841,-97.574759],[35.508132,-97.575893],[35.475524,-97.577367],[35.475154,-97.578047],[35.463238,-97.5768]]],"10":[[[35.464385,-97.530449],[35.456237,-97.530449],[35.455904,-97.530653],[35.448865,-97.530381],[35.420432,-97.530177],[35.420487,-97.495409],[35.42082,-97.488945],[35.424367,-97.487448],[35.426751,-97.486768],[35.439942,-97.487176],[35.445374,-97.486972],[35.449475,-97.488333],[35.461447,-97.493708],[35.462112,-97.493776],[35.462278,-97.495205],[35.462556,-97.516229],[35.462389,-97.516365],[35.462278,-97.520515]]],"11":[[[35.391492,-97.530903],[35.391381,-97.529351],[35.391269,-97.520218],[35.391901,-97.514601],[35.391567,-97.495056],[35.392348,-97.494873],[35.393092,-97.494965],[35.403285,-97.494782],[35.420359,-97.488435],[35.421475,-97.488161],[35.421587,-97.507066],[35.421513,-97.530812]]],"12":[[[35.420238922032254,-97.57858838228321],[35.420731467486796,-97.57729791319231],[35.42063295839589,-97.5653783131923],[35.4424034674868,-97.56469860046504],[35.46007599839589,-97.56526010228322],[35.46007599839589,-97.57852927682866],[35.45977062021407,-97.58282427319232],[35.43515319839589,-97.58350398591958],[35.43465080203225,-97.5703628731923],[35.433577052941345,-97.56965360773775],[35.430345954759524,-97.5709046731923],[35.42589334385043,-97.57564296046502]]],"13":[[[35.398666,-97.576753],[35.393259,-97.573516],[35.391888,-97.573876],[35.39138,-97.573876],[35.391482,-97.534776],[35.391406,-97.534743],[35.391406,-97.534612],[35.391482,-97.53458],[35.391482,-97.529447],[35.40156,-97.529381],[35.401585,-97.529283],[35.405621,-97.529349],[35.405698,-97.529414],[35.406104,-97.576459],[35.406028,-97.576557]]],"14":[[[35.459964,-97.654404],[35.459895,-97.60397],[35.459687,-97.597507],[35.459826,-97.574544],[35.461142,-97.574714],[35.461489,-97.575139],[35.468763,-97.578711],[35.474029,-97.578201],[35.474098,-97.577945],[35.475553,-97.578116],[35.479571,-97.577775],[35.479641,-97.577435],[35.483451,-97.577435],[35.487054,-97.578711],[35.487747,-97.578711],[35.487816,-97.578966],[35.489894,-97.579646],[35.497931,-97.578456],[35.500425,-97.577775],[35.50091,-97.57735],[35.501464,-97.577435],[35.510333,-97.574884],[35.522803,-97.575819],[35.523496,-97.653553],[35.523358,-97.654404]]],"15":[[[35.45993038030557,-97.65280728268421],[35.42380758030557,-97.65243868268422],[35.42340988030557,-97.59321048268423],[35.422478680305574,-97.58946628268421],[35.42110128030557,-97.58709948268421],[35.42110128030557,-97.57941708268422],[35.42627138030557,-97.5766331826842],[35.432023480305574,-97.57121088268421],[35.43543788030557,-97.57119148268423],[35.435738580305575,-97.57500358268422],[35.43568038030558,-97.58117278268422],[35.43587438030557,-97.58256958268421],[35.43627208030557,-97.58292848268421],[35.459435680305575,-97.58268598268421],[35.46052208030557,-97.58298668268422],[35.46071608030557,-97.5857123826842],[35.460279580305574,-97.62509438268421],[35.46071608030557,-97.62636508268422],[35.46071608030557,-97.62787828268421],[35.46023108030557,-97.6301771826842],[35.46023108030557,-97.64814158268422]]],"16":[[[35.508152,-97.485929],[35.463091,-97.485521],[35.462842,-97.485112],[35.462759,-97.48001],[35.464172,-97.471335],[35.467415,-97.468375],[35.478555,-97.465517],[35.478638,-97.430716],[35.478971,-97.430205],[35.49377,-97.430307],[35.494019,-97.436635],[35.494102,-97.464599],[35.496679,-97.463986],[35.496846,-97.46368],[35.497511,-97.46368],[35.506905,-97.460414],[35.507155,-97.460108],[35.508319,-97.460108],[35.508568,-97.460516],[35.508568,-97.479805],[35.508402,-97.485215]]],"19":[[[35.420831,-97.578618],[35.417125,-97.579813],[35.416421,-97.579932],[35.416368,-97.579843],[35.408018,-97.577393],[35.407861,-97.577423],[35.407809,-97.577334],[35.406948,-97.577065],[35.406321,-97.572943],[35.406504,-97.536144],[35.406582,-97.534203],[35.420909,-97.534054],[35.421014,-97.534143],[35.420909,-97.577901]]],"20":[[[35.348249,-97.586036],[35.348416,-97.530109],[35.362965,-97.530007],[35.362965,-97.51184],[35.364378,-97.512249],[35.378844,-97.512044],[35.391398,-97.512351],[35.39198,-97.5743],[35.380008,-97.5743],[35.371944,-97.577872],[35.370115,-97.578382],[35.370032,-97.57879],[35.369283,-97.57879],[35.362965,-97.581546],[35.351741,-97.58522]]]};
-const BUS_COLORS={"1":"#2a9696","2":"#c8461e","3":"#aa288c","5":"#eb9600","6":"#3264be","8":"#8c3cdc","10":"#1e9646","11":"#cd6400","12":"#0078aa","13":"#467832","14":"#0078ff","15":"#6e46aa","16":"#8232be","19":"#d72d5a","20":"#825a28"};
+const BUS_COLORS={"1":"#dc2626","2":"#1d4ed8","3":"#800020","5":"#ea580c","6":"#2563eb","8":"#6b7280","10":"#4b5563","11":"#16a34a","12":"#b91c1c","13":"#eab308","14":"#9333ea","15":"#7e22ce","16":"#15803d","19":"#3b82f6","20":"#9ca3af"};
+// second tone for two-tone buses (white tones are already the white body); used on the gauge
+const BUS_COLORS2={"10":"#eab308"};
 
 if(WORKER_DEMO){
   try{

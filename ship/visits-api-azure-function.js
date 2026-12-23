@@ -16,7 +16,7 @@
 //   {"action":"ping"}                                            -> {"ok":true}   (no auth)
 //   {"action":"adminping","adminKey":"..."}                      -> {"ok":true}   (checks the admin key)
 //   {"action":"login","bus":8,"pin":"123456"}                    -> {"ok":true,"token":"..."}  (rate-limited)
-//   {"action":"push","rows":[{i,st,log,note,hn,hz,sg,mts}]}      -> {"ok":true,"saved":N}  (token or admin)
+//   {"action":"push","rows":[{i,st,log,note,hn,hz,sg,mts,cleared}]} -> {"ok":true,"saved":N}  (token or admin)
 //   {"action":"pull","bus":8}                                    -> {"ok":true,"rows":[...],"roster":[...]}  (token or admin)
 //   {"action":"setpin","bus":8,"pin":"123456","adminKey":"..."}  -> {"ok":true}   (admin; stores salted hash)
 //   {"action":"roster","bus":8,"roster":[...],"adminKey":"..."}  -> {"ok":true}   (admin)
@@ -27,6 +27,10 @@
 // Tables used: visits, pins, attempts, tokens, workers - created automatically on first use.
 // Rows merge by timestamp on the server: a phone can only overwrite a house it
 // actually changed, so two phones editing different houses never clobber each other.
+// A row sent with cleared:1 is a tombstone: it wipes that house's visit content
+// (status, history, note, signup) but keeps the keyed house number, so a cleared
+// house stays cleared on every device instead of coming back on the next pull.
+// A newer normal row revives the house; older pushes against a tombstone are ignored.
 // Pins are stored salted+hashed. A bus locks for 15 minutes after 5 wrong PIN tries.
 // A failed storage read returns an error; callers must never write after a failed read.
 
@@ -294,6 +298,19 @@ async function readPartition(cfg, table, pk) {
 function sha256hex(s) { return require("crypto").createHash("sha256").update(String(s), "utf8").digest("hex"); }
 function mergeRow(old, r) {
   const cur = old || {};
+  // Newer clear wins: store a bare tombstone (house number is kept).
+  if (r.cleared && (r.mts || 0) >= (cur.mts || 0)) {
+    const newer = (r.mts || 0) > (cur.mts || 0);
+    const out = {
+      st: "", log: [], note: "",
+      hn: newer ? (r.hn || cur.hn || "") : (cur.hn || r.hn || ""),
+      hz: newer ? (r.hz || cur.hz || "") : (cur.hz || r.hz || ""),
+      sg: null, mts: r.mts || 0, cleared: 1
+    };
+    return JSON.stringify(cur) === JSON.stringify(out) ? null : out;
+  }
+  // Older or equal push against an existing tombstone changes nothing.
+  if (cur.cleared && (r.mts || 0) <= (cur.mts || 0)) return null;
   const logs = [];
   const have = {};
   (cur.log || []).concat(r.log || []).forEach(function (e) {
@@ -302,13 +319,16 @@ function mergeRow(old, r) {
   });
   let best = null;
   logs.forEach(function (e) { if (!best || ((e.t || 0) > (best.t || 0))) best = e; });
+  // The side with the newer edit wins a field, but an empty value never wipes a filled one.
+  const takeR = (r.mts || 0) >= (cur.mts || 0);
+  const pick = (rv, cv) => ((takeR ? (rv || cv) : (cv || rv)) || "");
   const out = {
-    st: best ? best.o : (r.st || cur.st || ""),
+    st: best ? best.o : (((takeR ? (r.st || cur.st) : (cur.st || r.st)) || "")),
     log: logs.sort(function (a, b) { return (a.t || 0) - (b.t || 0); }),
-    note: (r.mts && r.note != null) ? r.note : (cur.note || r.note || ""),
-    hn: (r.mts && r.hn) ? r.hn : (cur.hn || r.hn || ""),
-    hz: (r.mts && r.hz) ? r.hz : (cur.hz || r.hz || ""),
-    sg: (r.mts && r.sg) ? r.sg : (cur.sg || r.sg || null),
+    note: pick(r.note, cur.note),
+    hn: pick(r.hn, cur.hn),
+    hz: pick(r.hz, cur.hz),
+    sg: (takeR ? (r.sg || cur.sg) : (cur.sg || r.sg)) || null,
     mts: Math.max(r.mts || 0, cur.mts || 0)
   };
   const before = JSON.stringify(cur), after = JSON.stringify(out);
