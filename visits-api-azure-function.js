@@ -16,15 +16,17 @@
 //   {"action":"ping"}                                            -> {"ok":true}   (no auth)
 //   {"action":"adminping","adminKey":"..."}                      -> {"ok":true}   (checks the admin key)
 //   {"action":"login","bus":8,"pin":"123456"}                    -> {"ok":true,"token":"..."}  (rate-limited)
-//   {"action":"push","rows":[{i,st,log,note,hn,hz,sg,mts}]}      -> {"ok":true,"saved":N}  (token or admin)
-//   {"action":"pull","bus":8}                                    -> {"ok":true,"rows":[...],"roster":[...]}  (token or admin)
+//   {"action":"push","rows":[{i,st,log,note,hn,hz,sg,mts}],"plan":{...}} -> {"ok":true,"saved":N}  (token or admin; plan stored only from admin)
+//   {"action":"pull","bus":8}                                    -> {"ok":true,"rows":[...],"roster":[...],"plan":{...}}  (token or admin)
 //   {"action":"setpin","bus":8,"pin":"123456","adminKey":"..."}  -> {"ok":true}   (admin; stores salted hash)
 //   {"action":"roster","bus":8,"roster":[...],"adminKey":"..."}  -> {"ok":true}   (admin)
 //   {"action":"addtoken","bus":8,"role":"worker","who":"Dana","adminKey":"..."} -> {"ok":true,"token":"..."}  (admin)
 //   {"action":"listtokens","adminKey":"..."}                     -> {"ok":true,"tokens":[...]}  (admin)
 //   {"action":"deltoken","token":"...","adminKey":"..."}         -> {"ok":true}   (admin)
 //
-// Tables used: visits, pins, attempts, tokens, workers - created automatically on first use.
+// Tables used: visits, pins, attempts, tokens, workers, plan - created automatically on first use.
+// The "plan" table holds one row: the full picture (areas, groups, worker roster) the super admin
+// pushes; every device adopts a newer plan on pull, so areas and groups live on the server too.
 // Rows merge by timestamp on the server: a phone can only overwrite a house it
 // actually changed, so two phones editing different houses never clobber each other.
 // Pins are stored salted+hashed. A bus locks for 15 minutes after 5 wrong PIN tries.
@@ -182,6 +184,10 @@ module.exports = async function (context, req) {
         }
       });
       for (let i = 0; i < jobs.length; i += 8) await Promise.all(jobs.slice(i, i + 8));
+      if (isAdmin && body.plan && typeof body.plan === "object") {
+        await ensureTable(cfg, "plan");
+        await putEntity(cfg, "plan", "plan", "plan", JSON.stringify(body.plan));
+      }
       return out(200, { ok: true, saved: saved });
     }
 
@@ -199,7 +205,12 @@ module.exports = async function (context, req) {
         const rEnt = await getEntity(cfg, "workers", "workers", bus);
         if (rEnt) roster = JSON.parse(rEnt.data || "[]");
       } catch (e) {}
-      return out(200, { ok: true, rows: rows, roster: roster, bus: +bus });
+      let plan = null;
+      try {
+        const pEnt = await getEntity(cfg, "plan", "plan", "plan");
+        if (pEnt) plan = JSON.parse(pEnt.data || "null");
+      } catch (e) {}
+      return out(200, { ok: true, rows: rows, roster: roster, bus: +bus, plan: plan });
     }
 
     return out(400, { ok: false, error: "Unknown action" });
