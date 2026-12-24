@@ -962,7 +962,7 @@ let saveTimer=null, pinsData=[], lastAnalysis=null;
 
 /* ---- v18: zoom-gated dots, printable report, quick-key entry, backup file ---- */
 let showAllDots=false, hideDots=false, lastDotsState=true;
-function dotsVisible(){ if(keyMode) return true; if(hideDots) return false; if(showAllDots) return true; return map.getZoom()>=16; }
+function dotsVisible(){ if(hideDots) return false; if(showAllDots) return true; return map.getZoom()>=16; }
 function fitAllDots(){
   const pts=[]; Object.keys(MARKS).forEach(function(k){ const i=+k; if(MARKS[k]&&MARKS[k].st&&HOUSEPTS[i]) pts.push([HOUSEPTS[i][0],HOUSEPTS[i][1]]); });
   if(!pts.length){ map.setView([35.482,-97.540],12); return; }
@@ -1658,7 +1658,6 @@ function markPopupHtml(i){
   const num=HNUM[i]||"";
   if(num&&street){ h='<h4>House</h4><div style="font-size:13px;color:#0f172a;line-height:1.35;margin:2px 0 4px">'+escA(num)+' '+escA(street)+'<br>Oklahoma City, OK'+(HZIP[i]?' '+escA(HZIP[i]):'')+'<br>United States</div>'; }
   else h='<h4>House'+(num?' '+num:'')+(street?' &middot; '+street:'')+'</h4>';
-  if(keyMode) h+='<div style="font-size:11px;font-weight:800;color:#47779f;margin:2px 0">Keying for '+fmtDate(keyDate||lastSaturdayISO())+'</div>';
   h+='<div style="font-size:11px;color:#64748b">What happened on this visit? Only commercial buildings stay out of the count.</div>';
   h+='<div style="margin:4px 0"><input id="hnumIn" style="width:130px;padding:4px 6px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px" placeholder="add house #" value="'+num+'" onchange="setHnum('+i+',this.value)"></div>';
   h+='<div class="pbtns">'+Object.keys(MARK_STYLE).map(function(st){
@@ -1722,14 +1721,14 @@ function maybeMarkHouse(latlng){
   setTool(null);
 }
 function setMark(i,st){
-  const ed=(keyMode&&keyDate)?keyDate:todayISO();
+  const ed=todayISO();
   if(st){
     if(!MARKS[i]) MARKS[i]={};
     MARKS[i].st=st;
     MARKS[i].mts=Date.now();
     if(!MARKS[i].log) MARKS[i].log=[];
     const last=MARKS[i].log[MARKS[i].log.length-1];
-    if(!(last&&last.o===st&&last.d===ed)) MARKS[i].log.push({d:ed,o:st,k:keyMode?1:undefined,who:(typeof CURRENT_WHO!=="undefined"&&CURRENT_WHO)?CURRENT_WHO:undefined,t:Date.now()});
+    if(!(last&&last.o===st&&last.d===ed)) MARKS[i].log.push({d:ed,o:st,who:(typeof CURRENT_WHO!=="undefined"&&CURRENT_WHO)?CURRENT_WHO:undefined,t:Date.now()});
   } else { if(MARKS[i]) MARKS[i]={cleared:1,mts:Date.now()}; }
   renderMarks(); refreshZones(); updateProgress(); updateCounts(); saveState();
   openMarkPopup(i);
