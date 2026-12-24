@@ -219,7 +219,7 @@ module.exports = async function (context, req) {
   }
 };
 
-/* ---- storage helpers (Table REST, SharedKeyLite, no dependencies) ---- */
+/* ---- storage helpers (Table REST, SharedKey, no dependencies) ---- */
 function parseConn(cs) {
   const parts = {};
   String(cs).split(";").forEach(function (p) { const i = p.indexOf("="); if (i > 0) parts[p.slice(0, i).trim().toLowerCase()] = p.slice(i + 1); });
@@ -240,7 +240,7 @@ function tableReq(cfg, method, path, bodyObj, extraHeaders) {
       "x-ms-date": date,
       "x-ms-version": "2019-02-02",
       "Accept": "application/json;odata=nometadata",
-      "Authorization": "SharedKeyLite " + cfg.name + ":" + sig
+      "Authorization": "SharedKey " + cfg.name + ":" + sig
     };
     if (contentType) headers["Content-Type"] = contentType;
     const payload = bodyObj ? JSON.stringify(bodyObj) : null;
@@ -253,7 +253,7 @@ function tableReq(cfg, method, path, bodyObj, extraHeaders) {
       rs.on("data", function (c) { buf += c; });
       rs.on("end", function () {
         let j = null; try { j = buf ? JSON.parse(buf) : null; } catch (e) {}
-        resolve({ status: rs.statusCode, headers: rs.headers, body: j });
+        resolve({ status: rs.statusCode, headers: rs.headers, body: j, raw: buf });
       });
     });
     rq.on("error", reject);
@@ -264,13 +264,13 @@ function tableReq(cfg, method, path, bodyObj, extraHeaders) {
 async function ensureTable(cfg, name) {
   const r = await tableReq(cfg, "POST", "/Tables", { TableName: name });
   if (r.status === 201 || r.status === 409 || r.status === 200) return;
-  throw new Error("Create table " + name + " failed: HTTP " + r.status);
+  throw new Error("Create table " + name + " failed: HTTP " + r.status + (r.raw ? " RAW: " + String(r.raw).slice(0, 300) : ""));
 }
 async function putEntity(cfg, table, pk, rk, dataJson) {
   const path = "/" + table + "(PartitionKey='" + pk + "',RowKey='" + rk + "')";
   const body = { PartitionKey: pk, RowKey: rk, data: dataJson, ts: String(Date.now()) };
   const r = await tableReq(cfg, "PUT", path, body);
-  if (r.status !== 204 && r.status !== 201) throw new Error("Put " + table + " failed: HTTP " + r.status);
+  if (r.status !== 204 && r.status !== 201) throw new Error("Put " + table + " failed: HTTP " + r.status + (r.raw ? " RAW: " + String(r.raw).slice(0, 300) : ""));
 }
 async function delEntity(cfg, table, pk, rk) {
   const path = "/" + table + "(PartitionKey='" + pk + "',RowKey='" + rk + "')";
@@ -294,7 +294,7 @@ async function readPartition(cfg, table, pk) {
     if (extras.length) p += "&" + extras.join("&");
     const r = await tableReq(cfg, "GET", p, null);
     if (r.status === 404) return all;
-    if (r.status !== 200) throw new Error("Read " + table + " failed: HTTP " + r.status);
+    if (r.status !== 200) throw new Error("Read " + table + " failed: HTTP " + r.status + (r.raw ? " RAW: " + String(r.raw).slice(0, 300) : ""));
     if (r.body && r.body.value) all = all.concat(r.body.value);
     nextPK = r.headers["x-ms-continuation-nextpartitionkey"] || null;
     nextRK = r.headers["x-ms-continuation-nextrowkey"] || null;
