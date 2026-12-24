@@ -438,6 +438,7 @@ function drawBusOutlines(){
     const ink=busLabelInk(c);
     L.marker([la,ln],{icon:L.divIcon({className:"busTerrLabel",html:'<div style="font-size:13px;font-weight:900;color:'+ink+';background:'+c+';padding:3px 10px;border-radius:9px;white-space:nowrap;border:1.5px solid rgba(255,255,255,.85);box-shadow:0 1px 3px rgba(0,0,0,.35)'+(ink==="#fff"? ';text-shadow:0 1px 2px rgba(0,0,0,.45)' : '')+'>Bus '+bn+'</div>',iconSize:[10,10],iconAnchor:[35,12]}),interactive:false}).addTo(busOutlineLayer);
   });
+  if(IS_SUPER){ if(BUS_SHOW["8"]===true){ drawPilotZones(); drawPilotEdges(); } else hidePilot(); }
   Object.keys(BUS_CELLS_EXTRA).forEach(function(bn){ if(BUS_SHOW[bn]===true) drawBusZoneGrid(bn); else hideBusZoneGrid(bn); });
 }
 /* ---- v22: hover flyouts ---- */
@@ -755,33 +756,46 @@ function prayerHtml(){
 }
 function prayFor(i){ PRAYERS[i].n++; PRAYERS[i]._done=true; rerenderPanel(); saveState(); }
 /* ---- map init ---- */
+let pilotZoneLayer=null, pilotEdgeLayer=null;
 function drawPilotZones(){
-  zones.forEach(z=>{
-    const poly=L.polygon(CELLS[z.id],Object.assign({interactive:true},styleFor(z))).addTo(map);
-    wireLongPress(poly,function(){ adminZoneToggle(z.id); });
-    zoneLayers[z.id]=poly;
-    const c=CELLS[z.id], la=c.reduce((s,p)=>s+p[0],0)/c.length, ln=c.reduce((s,p)=>s+p[1],0)/c.length;
-    L.marker([la,ln],{icon:L.divIcon({className:"zoneLabel",html:String(z.id+1),iconSize:[30,14],iconAnchor:[15,7]}),interactive:false}).addTo(map);
-  });
+  if(!pilotZoneLayer){
+    pilotZoneLayer=L.layerGroup();
+    zones.forEach(z=>{
+      const poly=L.polygon(CELLS[z.id],Object.assign({interactive:true},styleFor(z)));
+      wireLongPress(poly,function(){ adminZoneToggle(z.id); });
+      zoneLayers[z.id]=poly;
+      const c=CELLS[z.id], la=c.reduce((s,p)=>s+p[0],0)/c.length, ln=c.reduce((s,p)=>s+p[1],0)/c.length;
+      L.marker([la,ln],{icon:L.divIcon({className:"zoneLabel",html:String(z.id+1),iconSize:[30,14],iconAnchor:[15,7]}),interactive:false}).addTo(pilotZoneLayer);
+      poly.addTo(pilotZoneLayer);
+    });
+  }
+  pilotZoneLayer.addTo(map);
 }
+function drawPilotEdges(){
+  if(!pilotEdgeLayer){
+    pilotEdgeLayer=L.layerGroup();
+    const edge=(lat,lng,txt)=>L.marker([lat,lng],{icon:L.divIcon({className:"edgeLabel",html:txt,iconSize:[150,16],iconAnchor:[75,8]}),interactive:false}).addTo(pilotEdgeLayer);
+    edge(35.5078,-97.5460,"NW 36th St &middot; north edge");
+    edge(35.4850,-97.5148,"I-235 / US-77 &middot; east edge");
+    edge(35.4576,-97.5410,"I-40 / W Reno Ave &middot; south edge");
+    edge(35.4830,-97.5790,"I-44 &middot; west edge");
+  }
+  pilotEdgeLayer.addTo(map);
+}
+function hidePilot(){ if(pilotZoneLayer) map.removeLayer(pilotZoneLayer); if(pilotEdgeLayer) map.removeLayer(pilotEdgeLayer); }
 function initMap(){
   map=L.map("map",{zoomControl:true}).setView([35.482,-97.540],14);
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"&copy; OpenStreetMap contributors"}).addTo(map);
   setTimeout(()=>{ if(!map._loaded){ document.getElementById("mapFallback").style.display="block"; } },8000);
   if(!WORKER_DEMO){
     if(IS_SUPER){
-      drawPilotZones();
+      if(BUS_SHOW["8"]===true){ drawPilotZones(); drawPilotEdges(); }
     } else if(BUS_NUM===8){
       drawPilotZones();
     } else if(BUS_NUM>0&&BUS_CELLS_EXTRA[String(BUS_NUM)]){
       drawBusZoneGrid(String(BUS_NUM));
     }
   }
-  const edge=(lat,lng,txt)=>L.marker([lat,lng],{icon:L.divIcon({className:"edgeLabel",html:txt,iconSize:[150,16],iconAnchor:[75,8]}),interactive:false}).addTo(map);
-  if(IS_SUPER)edge(35.5078,-97.5460,"NW 36th St &middot; north edge");
-  if(IS_SUPER)edge(35.4850,-97.5148,"I-235 / US-77 &middot; east edge");
-  if(IS_SUPER)edge(35.4576,-97.5410,"I-40 / W Reno Ave &middot; south edge");
-  if(IS_SUPER)edge(35.4830,-97.5790,"I-44 &middot; west edge");
   map.on("click",e=>{ if(tool==="circle") addCirclePoint(e.latlng); else if(tool==="mark") maybeMarkHouse(e.latlng); else workerTapMark(e); });
   map.on("zoomend",function(){ if(dotsVisible()!==lastDotsState) renderMarks(); });
   try{
@@ -903,7 +917,7 @@ function saveAreaPts(){
   tool=null;
   analyzeCircle();
   const an=lastAnalysis||{houses:0,pk:[],st:[]};
-  const a={id:++areaCounter,pts:circlePts.map(function(p){return [p[0],p[1]];}),houses:an.houses,parking:an.pk.slice(0,6).map(function(p){return {lat:p.ll[0],lng:p.ll[1],d:p.d,name:p.name};}),streets:an.st,group:null,done:false};
+  const a={id:++areaCounter,pts:circlePts.map(function(p){return [p[0],p[1]];}),houses:an.houses,limited:!!an.limited,parking:an.pk.slice(0,6).map(function(p){return {lat:p.ll[0],lng:p.ll[1],d:p.d,name:p.name};}),streets:an.st,group:null,done:false};
   AREAS.push(a);
   circleLayer=null;
   renderChips();
@@ -938,11 +952,17 @@ function ft(m){ return Math.round(m*3.28084); }
 function analyzeCircle(){
   const poly=circlePts.map(p=>[p[0],p[1]]);
   const cent=[poly.reduce((s,p)=>s+p[0],0)/poly.length, poly.reduce((s,p)=>s+p[1],0)/poly.length];
-  let houses=0; const shapes=[];
-  GIS.B.forEach((b,bi)=>{
-    let sx=0,sy=0; b.forEach(p=>{sx+=p[0];sy+=p[1];});
-    if(pip(sy/b.length,sx/b.length,poly)){ houses++; shapes.push({b:b,bi:bi}); }
-  });
+  if(!HOUSEPTS) buildHousePts();
+  let houses=0; const shapes=[]; const hidx=[];
+  const inPilot=cent[0]>35.445&&cent[0]<35.515&&cent[1]>-97.585&&cent[1]<-97.482;
+  if(inPilot){
+    GIS.B.forEach((b,bi)=>{
+      let sx=0,sy=0; b.forEach(p=>{sx+=p[0];sy+=p[1];});
+      if(pip(sy/b.length,sx/b.length,poly)){ houses++; shapes.push({b:b,bi:bi}); }
+    });
+  } else {
+    HOUSEPTS.forEach(function(h,i){ if(pip(h[0],h[1],poly)){ houses++; hidx.push(i); } });
+  }
   const pk=[];
   GIS.P.forEach(p=>{
     const ll=[p[1],p[0]];
@@ -971,9 +991,14 @@ function analyzeCircle(){
   if(circleMarks) map.removeLayer(circleMarks);
   circleMarks=L.layerGroup().addTo(map);
   shapes.forEach(s=>L.polygon(s.b.map(p=>[p[1],p[0]]),{color:"#b45309",weight:1.5,fill:true,fillColor:"#b45309",fillOpacity:0.02,interactive:true}).on("click",function(){ openMarkPopup(s.bi); }).addTo(circleMarks));
+  hidx.forEach(function(i){
+    if(MARKS[i]&&MARKS[i].st) return;
+    if(IS_CAPTAIN&&!houseInBusTerritory(i)) return;
+    L.circleMarker([HOUSEPTS[i][0],HOUSEPTS[i][1]],{radius:4,color:"#475569",weight:1.5,fillColor:"#e2e8f0",fillOpacity:0.95}).on("click",function(){ openMarkPopup(i); }).addTo(circleMarks);
+  });
   const b=L.latLngBounds(poly);
   map.fitBounds(b,{paddingTopLeft:[12,130],paddingBottomRight:[12,90]});
-  lastAnalysis={houses:houses,pk:pk,st:stNames.slice(0,20)};
+  lastAnalysis={houses:houses,limited:!inPilot,pk:pk,st:stNames.slice(0,20)};
 }
 
 /* ---- saved state (localStorage on this phone) ---- */
@@ -1298,6 +1323,7 @@ function areaPopup(a){
   let h='<h4>Area '+a.id+' &middot; &asymp;'+areaHomeCount(a)+' homes &middot; '+areaMarked(a)+' marked'+(a.done?' &middot; done':'')+'</h4>';
   h+='<div style="font-size:12px;color:#475569">'+areaBreakdown(a)+'</div>';
   h+='<div style="font-size:12px;color:#475569">'+(a.streets||[]).join(", ")+'</div>';
+  if(a.limited)h+='<div style="font-size:11px;color:#64748b">House count only here; parking and side streets are mapped for the pilot area only.</div>';
   if(WORKER_DEMO)h+='<div style="font-size:11px;color:#64748b">To mark a home, tap the home itself on the map, marked or not. Marked homes show a colored dot.</div>';
   else{
   h+='<div class="pbtns">'+GROUPS.map(function(g,gi){ const on=a.group===g.name; return '<button class="pbtn"'+(on?' style="border-color:'+groupColor(gi)+';background:'+groupColor(gi)+';color:#fff"':' style="border-color:'+groupColor(gi)+';color:'+groupColor(gi)+'"')+' onclick="assignArea('+a.id+','+gi+')">'+g.name+'</button>'; }).join("")+'</div>';
@@ -1323,9 +1349,13 @@ function toggleAreaDone(id){
 function showAreaPanel(a){
   const panel=document.getElementById("circlePanel");
   let h='<h3>Area '+a.id+' saved</h3><div class="big">&asymp; '+areaHomeCount(a)+' homes</div>';
+  if(a.limited){
+    h+='<div class="sub">House count only here; parking and side streets are mapped for the pilot area only.</div>';
+  } else {
   h+='<div class="sub">'+(a.parking&&a.parking.length?a.parking.length+' parking spot'+(a.parking.length===1?'':'s')+' nearby':'No public parking within about 850 ft')+'</div>';
   if(a.parking&&a.parking.length) h+='<div class="list">'+a.parking.map(function(p){return '<div>Parking'+(p.name?' &middot; '+p.name:'')+' &middot; about '+ft(p.d)+' ft</div>';}).join("")+'</div>';
   h+='<div class="sub">Side streets ('+a.streets.length+'):</div><div class="list">'+(a.streets.length?a.streets.join(", "):"none found")+'</div>';
+  }
   h+='<div class="sub" style="margin-top:8px">Assign this area to a group:</div>';
   h+='<div style="display:flex;gap:6px;flex-wrap:wrap">'+GROUPS.map(function(g,gi){ return '<button class="cbtn" style="border-color:'+groupColor(gi)+';color:'+groupColor(gi)+'" onclick="assignArea('+a.id+','+gi+')">'+g.name+'</button>'; }).join("")+'<button class="cbtn" onclick="closeCirclePanel()">Later</button></div>';
   panel.innerHTML=h; panel.style.display="block";
@@ -2277,7 +2307,7 @@ function azRenderStatus(extra){
 }
 function azurePowerHtml(){
   const c=AZ.cfg||{};
-  let h='<div class="ahead" style="margin-top:0">Azure sync <span style="font-size:12px;font-weight:normal;color:#64748b">v39</span></div>';
+  let h='<div class="ahead" style="margin-top:0">Azure sync <span style="font-size:12px;font-weight:normal;color:#64748b">v40</span></div>';
   h+='<div style="font-size:11px;color:#64748b;margin-bottom:8px">Connects this app to the visits table in your Azure storage account through a tiny go-between function. Once it is set up, marks made on any phone flow into the table and every phone pulls the latest. Until then everything still saves on each phone, as it does now.</div>';
   h+='<div style="display:flex;flex-direction:column;gap:6px;max-width:520px">';
   h+='<input id="azUrl" style="padding:8px 10px;border:1.5px solid #cbd5e1;border-radius:10px;font-size:13px" placeholder="Function URL (https://....azurewebsites.net/api/visits)" value="'+escA(c.url||"")+'">';
