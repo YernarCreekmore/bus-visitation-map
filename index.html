@@ -410,27 +410,29 @@ function renderBusChips(){
   let h='<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:6px 10px">';
   h+='<span style="font-size:11px;color:#64748b;font-weight:700">Bus outlines:</span>';
   h+='<button class="chip" onclick="busShowAll(true)">Show all</button><button class="chip" onclick="busShowAll(false)">Hide all</button>';
-  nums.forEach(function(bn){ const on=BUS_SHOW[bn]!==false; const c=BUS_COLORS[bn]||"#888888";
-    h+='<button class="chip'+(on?' active':'')+'" style="'+(on?('background:'+c+';border-color:'+c+';color:#fff'):('color:'+c+';border-color:'+c))+'" onclick="busToggle(\''+bn+'\')">'+bn+'</button>'; });
+  nums.forEach(function(bn){ const on=BUS_SHOW[bn]===true; const c=BUS_COLORS[bn]||"#888888"; const ink=busLabelInk(c);
+    h+='<button class="chip'+(on?' active':'')+'" style="'+(on?('background:'+c+';border-color:'+c+';color:'+ink):('color:'+c+';border-color:'+c))+'" onclick="busToggle(\''+bn+'\')">'+bn+'</button>'; });
   h+='</div>';
   el.innerHTML=h;
   drawBusOutlines();
 }
-function busToggle(bn){ BUS_SHOW[bn]=BUS_SHOW[bn]===false; try{ localStorage.setItem("brm_busshow_v2",JSON.stringify(BUS_SHOW)); }catch(e){} renderBusChips(); }
+function busToggle(bn){ BUS_SHOW[bn]=(BUS_SHOW[bn]===true)?false:true; try{ localStorage.setItem("brm_busshow_v2",JSON.stringify(BUS_SHOW)); }catch(e){} renderBusChips(); }
 function busShowAll(on){ Object.keys(BUS_TERR).forEach(function(b){ BUS_SHOW[b]=on; }); try{ localStorage.setItem("brm_busshow_v2",JSON.stringify(BUS_SHOW)); }catch(e){} renderBusChips(); }
 function busLabelInk(c){try{const n=parseInt(c.slice(1),16);return (0.299*((n>>16)&255)+0.587*((n>>8)&255)+0.114*(n&255))>150?"#1f2937":"#fff";}catch(e){return "#fff";}}
 function drawBusOutlines(){
   if(typeof map==="undefined"||!map) return;
   if(busOutlineLayer){ try{ map.removeLayer(busOutlineLayer); }catch(e){} }
   busOutlineLayer=L.layerGroup().addTo(map);
+  try{ if(typeof busOutline!=="undefined"&&busOutline){ map.removeLayer(busOutline); busOutline=null; } }catch(e){}
   Object.keys(BUS_TERR).forEach(function(bn){
-    if(BUS_SHOW[bn]===false) return;
+    if(BUS_SHOW[bn]!==true) return;
     const terr=BUS_TERR[bn]; if(!terr) return;
     const c=BUS_COLORS[bn]||"#888888";
     terr.forEach(function(ring){ L.polygon(ring,{color:c,weight:3,fill:false,interactive:false}).addTo(busOutlineLayer); });
     const pts=terr[0];
     const la=pts.reduce(function(s,p){return s+p[0];},0)/pts.length, ln=pts.reduce(function(s,p){return s+p[1];},0)/pts.length;
-    L.marker([la,ln],{icon:L.divIcon({className:"busTerrLabel",html:'<div style="font-size:13px;font-weight:900;color:"+ink+";background:'+c+';padding:3px 10px;border-radius:9px;white-space:nowrap;border:1.5px solid rgba(255,255,255,.85);box-shadow:0 1px 3px rgba(0,0,0,.35)"+(ink==="#fff"?";text-shadow:0 1px 2px rgba(0,0,0,.45)":"")+">Bus '+bn+'</div>',iconSize:[10,10],iconAnchor:[35,12]}),interactive:false}).addTo(busOutlineLayer);
+    const ink=busLabelInk(c);
+    L.marker([la,ln],{icon:L.divIcon({className:"busTerrLabel",html:'<div style="font-size:13px;font-weight:900;color:'+ink+';background:'+c+';padding:3px 10px;border-radius:9px;white-space:nowrap;border:1.5px solid rgba(255,255,255,.85);box-shadow:0 1px 3px rgba(0,0,0,.35)'+(ink==="#fff"? ';text-shadow:0 1px 2px rgba(0,0,0,.45)' : '')+'>Bus '+bn+'</div>',iconSize:[10,10],iconAnchor:[35,12]}),interactive:false}).addTo(busOutlineLayer);
   });
 }
 /* ---- v22: hover flyouts ---- */
@@ -1550,11 +1552,9 @@ function focusBusNum(n,goMap){
   if(goMap) showScreen("map");
   const b=busTerrBounds(n); if(!b||!map) return;
   try{ if(busOutline){ map.removeLayer(busOutline); busOutline=null; } }catch(e){}
-  try{
-    busOutline=L.layerGroup(BUS_TERR[n].map(function(r){
-      return L.polygon(r.map(function(p){return [p[0],p[1]];}),{color:BUS_COLORS[n]||"#47779f",weight:4,dashArray:"6 6",fill:false,interactive:false});
-    })).addTo(map);
-  }catch(e){}
+  if(goMap&&(typeof IS_SUPER==="undefined"||IS_SUPER)&&BUS_TERR[String(n)]){
+    if(BUS_SHOW[String(n)]!==true){ BUS_SHOW[String(n)]=true; try{ localStorage.setItem("brm_busshow_v2",JSON.stringify(BUS_SHOW)); }catch(e){} renderBusChips(); }
+  }
   map.fitBounds(b.pad(0.12));
 }
 function copyBusLink(q){
@@ -2160,7 +2160,7 @@ function azRenderStatus(extra){
 }
 function azurePowerHtml(){
   const c=AZ.cfg||{};
-  let h='<div class="ahead" style="margin-top:0">Azure sync <span style="font-size:12px;font-weight:normal;color:#64748b">v37</span></div>';
+  let h='<div class="ahead" style="margin-top:0">Azure sync <span style="font-size:12px;font-weight:normal;color:#64748b">v38</span></div>';
   h+='<div style="font-size:11px;color:#64748b;margin-bottom:8px">Connects this app to the visits table in your Azure storage account through a tiny go-between function. Once it is set up, marks made on any phone flow into the table and every phone pulls the latest. Until then everything still saves on each phone, as it does now.</div>';
   h+='<div style="display:flex;flex-direction:column;gap:6px;max-width:520px">';
   h+='<input id="azUrl" style="padding:8px 10px;border:1.5px solid #cbd5e1;border-radius:10px;font-size:13px" placeholder="Function URL (https://....azurewebsites.net/api/visits)" value="'+escA(c.url||"")+'">';

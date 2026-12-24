@@ -28,7 +28,7 @@ A single-file web app (`index.html`) that helps a church run its weekly bus-visi
 | `?worker=1` | Worker demo | Sandboxed demo mode |
 
 - The **Captains** tab holds visits, workers, zones, and the bus lineup. The **Workers** page (v32) is roster-first: one add-worker button, a row per worker with their permanent private link and a one-tap weekly group picker, and a guarded remove ("their link will stop working for good"). The circled-areas list moved onto the same page below the roster. The **Admin** tab (super admin only) holds: Buses (all 15 outlines + gauges), Captain links (per-bus PIN generator), Backup & reset, Azure sync. The Admin tab has no pill row: the top-bar dropdown is the only way to switch sub-pages.
-- Map outlines: the super admin's Map tab has a bus-outline chip bar (Show all / Hide all + one colored chip per bus). Chips are independent toggles (multi-select is the point), persist in `brm_busshow_v2`, and **default to all 15 shown** (an absent state means on; hide a chip individually to turn that bus off). Chips never auto-zoom. Each outline carries a big label pill ("Bus 8") in the bus's own color; from v36 the label is larger and bolder with contrast-aware ink (dark text on light fills such as bus 13 yellow and bus 20 grey) so it reads on any map background.
+- Map outlines: the super admin's Map tab has a bus-outline chip bar (Show all / Hide all + one colored chip per bus). Chips are independent toggles (multi-select is the point), persist in `brm_busshow_v2`, and **default to none shown** (an absent state means off; tap a chip to show that bus's outline, Show all to see everything at once). Chips never auto-zoom, and the chip bar is the only thing that draws bus outlines on the Map tab: the old jump-to-bus dashed outline is gone (v38), so unselecting a chip always fully removes that bus's outline. Each outline carries a big label pill ("Bus 8") in the bus's own color; from v36 the label is larger and bolder with contrast-aware ink (dark text on light fills such as bus 13 yellow and bus 20 grey) so it reads on any map background.
 - Captain links are generated in Admin > Captain links; the PIN is texted separately from the link and stored as a hash.
 - Worker private URLs are permanent: workers move between weekly groups by assignment, never by re-issuing a link.
 
@@ -71,6 +71,8 @@ The manual "Download backup" still works as a belt-and-suspenders copy; with pla
 - **v33 (Dec 23, server):** Table storage auth scheme corrected after a deploy regression; raw storage error text surfaced in messages.
 - **v34–v35 (Dec 23, client):** outlines default to all buses shown and the chip bar shows on first load; removed leftover key-in references that crashed page startup (the crash had silently killed the outlines, the chip bar, the admin gate, and the on-open sync pull — everything after map init).
 - **v36 (Dec 24, this push):** bus outline labels made larger and bolder (13px, weight 900, bigger pill, white border and shadow), with contrast-aware ink so light fills (bus 13, bus 20) use dark text; sync panel version bump.
+- **v37 (Dec 24):** the outline chip bar was rendering inside the header panel and was unclickable; it now docks just below the header like the other bars.
+- **v38 (Dec 24, this push):** fixed the phantom outline: the jump-to-bus action (Open area) drew its own dashed outline on a layer the chips never controlled, so an unselected bus kept showing one; it now selects that bus's chip instead, and bus outlines start hidden until a chip is tapped (owner's click-to-see rule). Also repaired the v36 label pill, which a quoting slip had rendered as unstyled black text; labels are the colored pill again with contrast-aware ink, and active chips use it too.
 
 ## Working with the owner
 
@@ -89,7 +91,7 @@ Good starting points, in order:
 
 The security floor requirements and the review that shaped them are held privately by the owner; this file documents the built behavior, not the review's contents.
 
-## Current status (as of 2026-12-24, v36)
+## Current status (as of 2026-12-24, v38)
 
 - Security floor is live end-to-end: server v33 and client v32+ are deployed and verified (health checks pass; plan push/pull round-trips with the admin key).
 - Sync is verified working from phone and MacBook; the on-open auto-pull runs again after the v35 fix.
