@@ -400,7 +400,7 @@ function chipClick(label){
   else if(label==="Show dots"){ hideDots=false; renderChips(); renderMarks(); saveState(); }
   }
 /* ---- v32: super-admin bus outline chips on the Map ---- */
-let BUS_SHOW=(function(){ try{ const v=JSON.parse(localStorage.getItem("brm_busshow")||"null"); if(v&&typeof v==="object") return v; }catch(e){} return {"8":true}; })();
+let BUS_SHOW=(function(){ try{ const v=JSON.parse(localStorage.getItem("brm_busshow_v2")||"null"); if(v&&typeof v==="object") return v; }catch(e){} return {}; })();
 let busOutlineLayer=null;
 function renderBusChips(){
   const el=document.getElementById("busChips"); if(!el) return;
@@ -409,20 +409,20 @@ function renderBusChips(){
   let h='<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:6px 10px">';
   h+='<span style="font-size:11px;color:#64748b;font-weight:700">Bus outlines:</span>';
   h+='<button class="chip" onclick="busShowAll(true)">Show all</button><button class="chip" onclick="busShowAll(false)">Hide all</button>';
-  nums.forEach(function(bn){ const on=!!BUS_SHOW[bn]; const c=BUS_COLORS[bn]||"#888888";
+  nums.forEach(function(bn){ const on=BUS_SHOW[bn]!==false; const c=BUS_COLORS[bn]||"#888888";
     h+='<button class="chip'+(on?' active':'')+'" style="'+(on?('background:'+c+';border-color:'+c+';color:#fff'):('color:'+c+';border-color:'+c))+'" onclick="busToggle(\''+bn+'\')">'+bn+'</button>'; });
   h+='</div>';
   el.innerHTML=h;
   drawBusOutlines();
 }
-function busToggle(bn){ BUS_SHOW[bn]=!BUS_SHOW[bn]; try{ localStorage.setItem("brm_busshow",JSON.stringify(BUS_SHOW)); }catch(e){} renderBusChips(); }
-function busShowAll(on){ Object.keys(BUS_TERR).forEach(function(b){ BUS_SHOW[b]=on; }); try{ localStorage.setItem("brm_busshow",JSON.stringify(BUS_SHOW)); }catch(e){} renderBusChips(); }
+function busToggle(bn){ BUS_SHOW[bn]=BUS_SHOW[bn]===false; try{ localStorage.setItem("brm_busshow_v2",JSON.stringify(BUS_SHOW)); }catch(e){} renderBusChips(); }
+function busShowAll(on){ Object.keys(BUS_TERR).forEach(function(b){ BUS_SHOW[b]=on; }); try{ localStorage.setItem("brm_busshow_v2",JSON.stringify(BUS_SHOW)); }catch(e){} renderBusChips(); }
 function drawBusOutlines(){
   if(typeof map==="undefined"||!map) return;
   if(busOutlineLayer){ try{ map.removeLayer(busOutlineLayer); }catch(e){} }
   busOutlineLayer=L.layerGroup().addTo(map);
-  Object.keys(BUS_SHOW).forEach(function(bn){
-    if(!BUS_SHOW[bn]) return;
+  Object.keys(BUS_TERR).forEach(function(bn){
+    if(BUS_SHOW[bn]===false) return;
     const terr=BUS_TERR[bn]; if(!terr) return;
     const c=BUS_COLORS[bn]||"#888888";
     terr.forEach(function(ring){ L.polygon(ring,{color:c,weight:3,fill:false,interactive:false}).addTo(busOutlineLayer); });
@@ -2212,7 +2212,7 @@ if(!stateWasLoaded){ if(WORKER_DEMO||URLQ.get("demo")==="1"){ sample(); seedGrou
 importLegacyMembers();
 weeklyRollover();
 buildZoneHouses();
-renderChips(); initMap(); renderBusChips(); try{ if(!localStorage.getItem("brm_seen_tips_v1")) showTips(); }catch(e){}
+renderChips(); initMap(); renderBusChips(); if(IS_SUPER){ var bch0=document.getElementById("busChips"); if(bch0) bch0.style.display="flex"; } try{ if(!localStorage.getItem("brm_seen_tips_v1")) showTips(); }catch(e){}
 if(WORKER_ID){ workerModeUi(); }
 else if(authNeeded()){ showPinGate(); }
 else if(IS_SUPER&&!(AZ.cfg&&AZ.cfg.adminKey)){ showAdminGate(); }
