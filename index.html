@@ -417,6 +417,7 @@ function renderBusChips(){
 }
 function busToggle(bn){ BUS_SHOW[bn]=BUS_SHOW[bn]===false; try{ localStorage.setItem("brm_busshow_v2",JSON.stringify(BUS_SHOW)); }catch(e){} renderBusChips(); }
 function busShowAll(on){ Object.keys(BUS_TERR).forEach(function(b){ BUS_SHOW[b]=on; }); try{ localStorage.setItem("brm_busshow_v2",JSON.stringify(BUS_SHOW)); }catch(e){} renderBusChips(); }
+function busLabelInk(c){try{const n=parseInt(c.slice(1),16);return (0.299*((n>>16)&255)+0.587*((n>>8)&255)+0.114*(n&255))>150?"#1f2937":"#fff";}catch(e){return "#fff";}}
 function drawBusOutlines(){
   if(typeof map==="undefined"||!map) return;
   if(busOutlineLayer){ try{ map.removeLayer(busOutlineLayer); }catch(e){} }
@@ -428,7 +429,7 @@ function drawBusOutlines(){
     terr.forEach(function(ring){ L.polygon(ring,{color:c,weight:3,fill:false,interactive:false}).addTo(busOutlineLayer); });
     const pts=terr[0];
     const la=pts.reduce(function(s,p){return s+p[0];},0)/pts.length, ln=pts.reduce(function(s,p){return s+p[1];},0)/pts.length;
-    L.marker([la,ln],{icon:L.divIcon({className:"busTerrLabel",html:'<div style="font-size:10px;font-weight:800;color:#fff;background:'+c+';padding:2px 7px;border-radius:8px;white-space:nowrap">Bus '+bn+'</div>',iconSize:[10,10],iconAnchor:[24,8]}),interactive:false}).addTo(busOutlineLayer);
+    L.marker([la,ln],{icon:L.divIcon({className:"busTerrLabel",html:'<div style="font-size:13px;font-weight:900;color:"+ink+";background:'+c+';padding:3px 10px;border-radius:9px;white-space:nowrap;border:1.5px solid rgba(255,255,255,.85);box-shadow:0 1px 3px rgba(0,0,0,.35)"+(ink==="#fff"?";text-shadow:0 1px 2px rgba(0,0,0,.45)":"")+">Bus '+bn+'</div>',iconSize:[10,10],iconAnchor:[35,12]}),interactive:false}).addTo(busOutlineLayer);
   });
 }
 /* ---- v22: hover flyouts ---- */
@@ -2158,7 +2159,7 @@ function azRenderStatus(extra){
 }
 function azurePowerHtml(){
   const c=AZ.cfg||{};
-  let h='<div class="ahead" style="margin-top:0">Azure sync <span style="font-size:12px;font-weight:normal;color:#64748b">v32</span></div>';
+  let h='<div class="ahead" style="margin-top:0">Azure sync <span style="font-size:12px;font-weight:normal;color:#64748b">v36</span></div>';
   h+='<div style="font-size:11px;color:#64748b;margin-bottom:8px">Connects this app to the visits table in your Azure storage account through a tiny go-between function. Once it is set up, marks made on any phone flow into the table and every phone pulls the latest. Until then everything still saves on each phone, as it does now.</div>';
   h+='<div style="display:flex;flex-direction:column;gap:6px;max-width:520px">';
   h+='<input id="azUrl" style="padding:8px 10px;border:1.5px solid #cbd5e1;border-radius:10px;font-size:13px" placeholder="Function URL (https://....azurewebsites.net/api/visits)" value="'+escA(c.url||"")+'">';
