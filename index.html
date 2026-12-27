@@ -558,6 +558,7 @@ function workersRosterHtml(){
       h+='<span style="font-weight:700">'+escA(w.n)+'</span>';
       h+='<span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">';
       h+='<button class="cbtn" style="padding:3px 10px;font-size:11px;'+(gi>=0?'border-color:'+gc+';background:'+gc+';color:#fff':'color:#64748b')+'" onclick="workerGroupPick(\''+w.id+'\')">'+(gi>=0?escA(w.g):'no group this week')+'</button>';
+      if(typeof IS_SUPER!=="undefined"&&IS_SUPER){ h+='<select aria-label="Bus" style="padding:3px 6px;font-size:11px;border:1.5px solid #cbd5e1;border-radius:8px;background:#fff" onchange="workerSetBus(\''+w.id+'\',this.value)">'+Object.keys(BUS_TERR).sort(function(a,b){return (+a)-(+b);}).map(function(bn){ return '<option value="'+bn+'"'+(String(bn)===wBus(w)?' selected':'')+'>Bus '+bn+'</option>'; }).join("")+'</select>'; }
       h+='<button class="cbtn" style="padding:3px 10px;font-size:11px" onclick="workerCopyLink(\''+w.id+'\')">Copy link</button>';
       h+='<button style="border:0;background:#fecaca;color:#b91c1c;border-radius:50%;width:22px;height:22px;font-size:12px;line-height:1;cursor:pointer" onclick="workerRemove(\''+w.id+'\')">&times;</button>';
       h+='</span></div>';
@@ -596,30 +597,54 @@ function workerAdd(){
   if(!n||!n.trim()) return;
   const name=n.trim();
   if(rosterByName(name)){ alert(name+" is already on the roster."); return; }
-  const e={id:"w"+Math.random().toString(36).slice(2,8), n:name, active:true, g:null};
+  const e={id:"w"+Math.random().toString(36).slice(2,8), n:name, active:true, g:null, bus:(typeof IS_CAPTAIN!=="undefined"&&IS_CAPTAIN)?String(BUS_NUM):"8"};
   ROSTER.push(e);
   workerPick=null; workerLinkShow=null;
   planTouch(); syncMembersFromRoster(); saveState();
   rerenderPanel();
   workerMint(e,true);
 }
+function wBus(w){ if(w&&w.bus!=null&&String(w.bus)!==""){ const b=String(w.bus).replace(/[^0-9]/g,""); if(b) return b; } return String((typeof IS_CAPTAIN!=="undefined"&&IS_CAPTAIN)?BUS_NUM:8); }
+function workerSetBus(id,v){ const w=ROSTER.find(function(r){return r.id===id;}); if(!w) return; const b=String(v||"").replace(/[^0-9]/g,""); if(!b||w.bus===b) return; w.bus=b; planTouch(); saveState(); rerenderPanel(); if(w.k&&azEnabled()&&IS_SUPER&&AZ.cfg&&AZ.cfg.adminKey){ workerMint(w,true); } }
+let HOUSE_BUS=null;
+function houseBusOf(i){
+  if(typeof HOUSEPTS==="undefined"||!HOUSEPTS||!HOUSEPTS[i]) return "0";
+  if(!HOUSE_BUS){
+    HOUSE_BUS=new Array(HOUSEPTS.length); for(let z=0;z<HOUSEPTS.length;z++) HOUSE_BUS[z]="0";
+    Object.keys(BUS_TERR).forEach(function(bn){ const terr=BUS_TERR[bn]; for(let z=0;z<HOUSEPTS.length;z++){ if(HOUSE_BUS[z]==="0"&&pip(HOUSEPTS[z][0],HOUSEPTS[z][1],terr[0])) HOUSE_BUS[z]=String(bn); } });
+    const nPilot=(typeof GIS!=="undefined"&&GIS.B)?GIS.B.length:0;
+    const exKeys=Object.keys(BUS_HOUSES_EXTRA).sort(function(a,b){return (+a)-(+b);});
+    for(let z=0;z<HOUSEPTS.length;z++){
+      if(HOUSE_BUS[z]!=="0") continue;
+      if(z<nPilot){ HOUSE_BUS[z]="8"; continue; }
+      let acc=nPilot, found="0";
+      for(let k2=0;k2<exKeys.length;k2++){ const n2=BUS_HOUSES_EXTRA[exKeys[k2]].length; if(z<acc+n2){ found=exKeys[k2]; break; } acc+=n2; }
+      HOUSE_BUS[z]=found;
+    }
+  }
+  return HOUSE_BUS[i]||"0";
+}
 function workerMint(e,show){
+  const prevTok=e.k||"";
   const hand=function(tok,err){
     if(tok){ e.k=tok; e._err=null; } else { e._err=err||""; }
-    e._url=location.origin+location.pathname+"?bus="+BUS_NUM+"&w="+e.id+(e.k?"&k="+e.k:"");
+    e._url=location.origin+location.pathname+"?bus="+wBus(e)+"&w="+e.id+(e.k?"&k="+e.k:"");
     if(show!==false){ workerLinkShow=e.id; }
     saveState(); rerenderPanel();
   };
   if(azEnabled()&&IS_SUPER&&AZ.cfg&&AZ.cfg.adminKey){
-    azPost({action:"addtoken",bus:BUS_NUM,role:"worker",who:e.n,adminKey:AZ.cfg.adminKey},function(d){
-      if(d&&d.ok&&d.token) hand(d.token); else hand(null,(d&&d.error)||"");
+    azPost({action:"addtoken",bus:wBus(e),role:"worker",who:e.n,adminKey:AZ.cfg.adminKey},function(d){
+      if(d&&d.ok&&d.token){
+        hand(d.token);
+        if(prevTok&&prevTok!==d.token){ azPost({action:"deltoken",token:prevTok,adminKey:AZ.cfg.adminKey},function(){}); }
+      } else hand(null,(d&&d.error)||"");
     });
   } else hand(null,"");
 }
 function workerTokenMatch(w,cb){
   azPost({action:"listtokens",adminKey:AZ.cfg.adminKey},function(d){
     if(d&&d.ok&&d.tokens){
-      const m=d.tokens.filter(function(t){ return t.role==="worker"&&String(t.bus)===String(BUS_NUM)&&t.who===w.n; }).sort(function(a,b){ return String(b.created||"")>String(a.created||"")?1:-1; })[0];
+      const m=d.tokens.filter(function(t){ return t.role==="worker"&&String(t.bus)===String(wBus(w))&&t.who===w.n; }).sort(function(a,b){ return String(b.created||"")>String(a.created||"")?1:-1; })[0];
       cb(m&&m.token?m.token:null);
     } else cb(null);
   });
@@ -627,7 +652,7 @@ function workerTokenMatch(w,cb){
 function workerCopyLink(id){
   const w=ROSTER.find(function(r){return r.id===id;}); if(!w) return;
   const go=function(tok){
-    const url=location.origin+location.pathname+"?bus="+BUS_NUM+"&w="+w.id+(tok?"&k="+tok:"");
+    const url=location.origin+location.pathname+"?bus="+wBus(w)+"&w="+w.id+(tok?"&k="+tok:"");
     const done=function(){ alert("Link for "+w.n+" copied. Text it to them. This link never changes."); };
     if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(url).then(done,function(){ window.prompt("Copy this link for "+w.n+":",url); }); } else window.prompt("Copy this link for "+w.n+":",url);
   };
@@ -1258,7 +1283,7 @@ function weeklyRollover(){
   return touched;
 }
 function planObj(){
-  const strip=function(r){ return {id:r.id,n:r.n,active:r.active!==false,g:r.g||null}; };
+  const strip=function(r){ const o={id:r.id,n:r.n,active:r.active!==false,g:r.g||null}; if(r.bus!=null&&String(r.bus)!=="") o.bus=r.bus; else o.bus=(typeof IS_CAPTAIN!=="undefined"&&IS_CAPTAIN)?String(BUS_NUM):"8"; return o; };
   return { rev:PLAN_REV, saved:new Date().toISOString(), areas:AREAS, groups:GROUPS, roster:(typeof ROSTER!=="undefined"?ROSTER:[]).map(strip) };
 }
 function mergePlan(remote){
@@ -1271,7 +1296,7 @@ function mergePlan(remote){
     const gn={};
     (remote.groups||[]).forEach(function(g){ if(g&&g.name){ gn[g.name]=1; const cur=GROUPS.find(function(x){return x.name===g.name;}); if(cur){ cur.members=g.members||[]; } else GROUPS.push({name:g.name,members:g.members||[]}); } });
     const rid={};
-    (remote.roster||[]).forEach(function(r){ if(r&&r.id){ rid[r.id]=1; const cur=(typeof ROSTER!=="undefined")?ROSTER.find(function(x){return x.id===r.id;}):null; if(cur){ cur.n=r.n; cur.active=r.active!==false; cur.g=r.g||null; } else if(typeof ROSTER!=="undefined"){ ROSTER.push({id:r.id,n:r.n,active:r.active!==false,g:r.g||null}); } } });
+    (remote.roster||[]).forEach(function(r){ if(r&&r.id){ rid[r.id]=1; const rbus=(r.bus!=null&&String(r.bus)!=="")?String(r.bus).replace(/[^0-9]/g,""):""; const cur=(typeof ROSTER!=="undefined")?ROSTER.find(function(x){return x.id===r.id;}):null; if(cur){ cur.n=r.n; cur.active=r.active!==false; cur.g=r.g||null; if(rbus) cur.bus=rbus; } else if(typeof ROSTER!=="undefined"){ ROSTER.push({id:r.id,n:r.n,active:r.active!==false,g:r.g||null,bus:rbus||((typeof IS_CAPTAIN!=="undefined"&&IS_CAPTAIN)?String(BUS_NUM):"8")}); } } });
     PLAN_REV=rv;
     try{ localStorage.setItem("brm_plan_rev",String(PLAN_REV)); }catch(e){}
     syncMembersFromRoster();
@@ -2087,10 +2112,11 @@ const WORKER_ID=(function(){try{return URLQ.get("w")||"";}catch(e){return "";}})
 /* captain PINs are checked on the server now; links carry no PIN hash */
 let PINS=(function(){try{return JSON.parse(localStorage.getItem("brm_pins")||"{}")||{};}catch(e){return{};}})();
 let ROSTER=(function(){try{return JSON.parse(localStorage.getItem("brm_roster")||"[]")||[];}catch(e){return [];}})();
+try{ ROSTER.forEach(function(w){ if(w&&w.bus==null) w.bus=(typeof IS_CAPTAIN!=="undefined"&&IS_CAPTAIN)?String(BUS_NUM):"8"; }); }catch(e){}
 let AUTH=(function(){try{return JSON.parse(localStorage.getItem("brm_auth")||"{}")||{};}catch(e){return{};}})();
 let WORKER_NAME="Worker";
 let CURRENT_WHO=WORKER_ID?"Worker":(IS_CAPTAIN?"Captain":"");
-const AZ_DEFAULT_URL=""; /* filled at deploy time with the function's https://....azurewebsites.net/api/visits */
+const AZ_DEFAULT_URL="https://swbc-bus-visit-eyhkh3hpeeg7hrgc.westus3-01.azurewebsites.net/api/visits"; /* the sync endpoint; no key here, the key is entered once per device */
 const AZ={ cfg:(function(){try{return JSON.parse(localStorage.getItem("brm_azure")||"null");}catch(e){return null;}})(), timer:null, busy:false };
 if(WORKER_ID&&URLQ.get("k")){ try{ const a=Object.assign({},AUTH||{},{_w:{t:String(URLQ.get("k")).replace(/[^A-Za-z0-9]/g,"")}}); AUTH=a; localStorage.setItem("brm_auth",JSON.stringify(a)); }catch(e){} }
 function pinHash(bus,pin){ let h=5381; const s=String(bus)+":"+String(pin); for(let i=0;i<s.length;i++){ h=((h<<5)+h+s.charCodeAt(i))>>>0; } return ("0000000"+h.toString(16)).slice(-8); }
@@ -2122,12 +2148,16 @@ function showPinGate(){
   setTimeout(function(){ try{inp.focus();}catch(e){} },200);
 }
 function pinGateTry(){
-  const inp=document.getElementById("pinGateIn"); if(!inp) return;
+  const inp=document.getElementById("pinGateIn"); if(!inp||inp._busy) return;
   const v=(inp.value||"").replace(/[^0-9]/g,"");
   const msg=document.getElementById("pinGateMsg");
   if(!azEnabled()){ pinGatePass(); return; }
   if(msg) msg.textContent="Checking the PIN...";
+  inp._busy=true;
+  const btn=inp.parentNode.querySelector("button"); if(btn) btn.disabled=true;
+  const done=function(){ inp._busy=false; if(btn) btn.disabled=false; };
   azPost({action:"login",bus:BUS_NUM,pin:v},function(d){
+    done();
     if(d&&d.ok&&d.token){
       AUTH[BUS_NUM]={t:d.token,ok:true};
       try{ localStorage.setItem("brm_auth",JSON.stringify(AUTH)); }catch(e){}
@@ -2161,7 +2191,7 @@ function adminGateTry(){
     try{ localStorage.setItem("brm_azure",JSON.stringify(AZ.cfg)); }catch(e){}
     const o=document.getElementById("adminGate"); if(o&&o.parentNode) o.parentNode.removeChild(o);
   };
-  if(azEnabled()&&AZ.cfg&&AZ.cfg.url){ if(msg) msg.textContent="Checking the key..."; azPost({action:"adminping",adminKey:k},function(d){ if(d&&d.ok){ finish(); } else { if(msg) msg.textContent="That admin key did not match the server."; inp.value=""; try{inp.focus();}catch(e){} } }); }
+  if(azEnabled()){ if(msg) msg.textContent="Checking the key..."; azPost({action:"adminping",adminKey:k},function(d){ if(d&&d.ok){ finish(); } else { if(msg) msg.textContent="That admin key did not match the server."; inp.value=""; try{inp.focus();}catch(e){} } }); }
   else finish();
 }
 function workerModeUi(){
@@ -2221,7 +2251,9 @@ function azPush(cb){
   if(!azEnabled()){ if(cb)cb({error:"not set up"}); return; }
   if(AZ.busy){ if(cb)cb({error:"busy"}); return; }
   AZ.busy=true;
-  azPost({action:"push",bus:(typeof IS_CAPTAIN!=="undefined"&&IS_CAPTAIN)?BUS_NUM:0,rows:azMarkRows(),plan:(IS_SUPER&&AZ.cfg&&AZ.cfg.adminKey)?planObj():undefined},function(d){
+  const rows0=azMarkRows();
+  const rows=(typeof IS_SUPER!=="undefined"&&IS_SUPER)?rows0.map(function(r){ const b=houseBusOf(r.i); return (b&&b!=="0")?Object.assign({},r,{bus:+b}):r; }):rows0;
+  azPost({action:"push",bus:(typeof IS_CAPTAIN!=="undefined"&&IS_CAPTAIN)?BUS_NUM:0,rows:rows,plan:(IS_SUPER&&AZ.cfg&&AZ.cfg.adminKey)?planObj():undefined},function(d){
     AZ.busy=false;
     if(d&&d.ok){ const s=azStamp(); s.last=Date.now(); azSetStamp(s); }
     azRenderStatus();
@@ -2307,7 +2339,7 @@ function azRenderStatus(extra){
 }
 function azurePowerHtml(){
   const c=AZ.cfg||{};
-  let h='<div class="ahead" style="margin-top:0">Azure sync <span style="font-size:12px;font-weight:normal;color:#64748b">v40</span></div>';
+  let h='<div class="ahead" style="margin-top:0">Azure sync <span style="font-size:12px;font-weight:normal;color:#64748b">v41</span></div>';
   h+='<div style="font-size:11px;color:#64748b;margin-bottom:8px">Connects this app to the visits table in your Azure storage account through a tiny go-between function. Once it is set up, marks made on any phone flow into the table and every phone pulls the latest. Until then everything still saves on each phone, as it does now.</div>';
   h+='<div style="display:flex;flex-direction:column;gap:6px;max-width:520px">';
   h+='<input id="azUrl" style="padding:8px 10px;border:1.5px solid #cbd5e1;border-radius:10px;font-size:13px" placeholder="Function URL (https://....azurewebsites.net/api/visits)" value="'+escA(c.url||"")+'">';

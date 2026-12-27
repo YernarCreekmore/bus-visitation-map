@@ -76,9 +76,8 @@ module.exports = async function (context, req) {
       if (!bus || !pin) return out(400, { ok: false, error: "Missing bus or PIN" });
       await ensureTable(cfg, "attempts");
       const now = Date.now();
-      let att = {};
-      try { const ae = await getEntity(cfg, "attempts", "attempts", "bus" + bus); if (ae) att = JSON.parse(ae.data || "{}") || {}; } catch (e) {}
-      if ((att.count || 0) >= 5 && now - (att.first || 0) < 15 * 60 * 1000) {
+      const tried = await bumpAttempts(cfg, bus, now);
+      if (tried === null) {
         return out(429, { ok: false, locked: true, error: "Too many wrong tries. Wait 15 minutes and try again." });
       }
       const pent = await getEntity(cfg, "pins", "pins", bus);
@@ -93,10 +92,7 @@ module.exports = async function (context, req) {
         }
       }
       if (!ok) {
-        if (!(att.count || 0) || now - (att.first || 0) >= 15 * 60 * 1000) att = { count: 1, first: now };
-        else att.count = (att.count || 0) + 1;
-        await putEntity(cfg, "attempts", "attempts", "bus" + bus, JSON.stringify(att));
-        const left = Math.max(0, 5 - (att.count || 0));
+        const left = Math.max(0, 5 - tried);
         return out(200, { ok: false, error: "That PIN does not match." + (left <= 2 ? " " + left + " tries left before a 15 minute wait." : "") });
       }
       await delEntity(cfg, "attempts", "attempts", "bus" + bus);
@@ -167,26 +163,63 @@ module.exports = async function (context, req) {
       const bus = who ? String(who.bus).replace(/[^0-9]/g, "") : (String(body.bus || "0").replace(/[^0-9]/g, "") || "0");
       const rows = Array.isArray(body.rows) ? body.rows : [];
       await ensureTable(cfg, "visits");
-      const existing = {};
-      const list = await readPartition(cfg, "visits", "b" + bus);
-      list.forEach(function (e) { existing[e.RowKey] = e; });
-      let saved = 0;
-      const jobs = [];
+      // Captains and workers file under their own token's bus. The admin may
+      // stamp each row with the bus the house belongs to (row.bus); rows
+      // without a stamp stay in the admin's own partition (legacy bus 0).
+      const groups = {};
       rows.forEach(function (r) {
         const rk = String(r.i == null ? "" : r.i).replace(/[^0-9-]/g, "");
         if (!rk) return;
-        const oldEnt = existing[rk];
-        let old = null;
-        if (oldEnt) { try { old = JSON.parse(oldEnt.data || "{}"); } catch (e) { old = null; } }
-        const merged = mergeRow(old, r);
-        if (merged) {
-          jobs.push(putEntity(cfg, "visits", "b" + bus, rk, JSON.stringify(merged)).then(function () { saved++; }));
-        }
+        let rb = bus;
+        if (isAdmin && r.bus != null) { const rs = String(r.bus).replace(/[^0-9]/g, ""); if (rs && rs !== "0") rb = rs; }
+        (groups[rb] = groups[rb] || []).push({ rk: rk, r: r });
       });
-      for (let i = 0; i < jobs.length; i += 8) await Promise.all(jobs.slice(i, i + 8));
+      let saved = 0;
+      for (const rb of Object.keys(groups)) {
+        const existing = {};
+        const list = await readPartition(cfg, "visits", "b" + rb);
+        list.forEach(function (e) { existing[e.RowKey] = e; });
+        const jobs = [];
+        groups[rb].forEach(function (g) {
+          const oldEnt = existing[g.rk];
+          let old = null;
+          if (oldEnt) { try { old = JSON.parse(oldEnt.data || "{}"); } catch (e) { old = null; } }
+          const merged = mergeRow(old, g.r);
+          if (merged) {
+            jobs.push(putEntity(cfg, "visits", "b" + rb, g.rk, JSON.stringify(merged)).then(function () { saved++; }));
+          }
+        });
+        for (let i = 0; i < jobs.length; i += 8) await Promise.all(jobs.slice(i, i + 8));
+      }
+      if (isAdmin) {
+        // a row re-filed out of the legacy bus 0 partition removes the old copy there
+        const moved = [];
+        Object.keys(groups).forEach(function (rb) { if (rb !== "0") groups[rb].forEach(function (g) { moved.push(g.rk); }); });
+        if (moved.length) {
+          const b0 = {};
+          const l0 = await readPartition(cfg, "visits", "b0");
+          l0.forEach(function (e) { b0[e.RowKey] = e; });
+          const dels = [];
+          moved.forEach(function (rk) { if (b0[rk]) dels.push(delEntity(cfg, "visits", "b0", rk)); });
+          for (let i = 0; i < dels.length; i += 8) await Promise.all(dels.slice(i, i + 8));
+        }
+      }
       if (isAdmin && body.plan && typeof body.plan === "object") {
         await ensureTable(cfg, "plan");
         await putEntity(cfg, "plan", "plan", "plan", JSON.stringify(body.plan));
+        // file the worker roster per bus so each captain pulls their own workers
+        if (Array.isArray(body.plan.roster)) {
+          await ensureTable(cfg, "workers");
+          const byBus = {};
+          body.plan.roster.forEach(function (w) {
+            if (!w || !w.id) return;
+            const wb = String(w.bus || "0").replace(/[^0-9]/g, "") || "0";
+            (byBus[wb] = byBus[wb] || []).push(w);
+          });
+          for (const wb of Object.keys(byBus)) {
+            await putEntity(cfg, "workers", "workers", wb, JSON.stringify(byBus[wb]));
+          }
+        }
       }
       return out(200, { ok: true, saved: saved });
     }
@@ -198,13 +231,24 @@ module.exports = async function (context, req) {
         const b = body.bus;
         bus = (b === 0 || b === "0") ? "0" : String(b || "").replace(/[^0-9]/g, "");
       }
-      const list = await readPartition(cfg, "visits", "b" + bus);
-      const rows = list.map(function (e) { let d = {}; try { d = JSON.parse(e.data || "{}"); } catch (err) {} d.i = e.RowKey; return d; });
-      let roster = [];
-      try {
-        const rEnt = await getEntity(cfg, "workers", "workers", bus);
-        if (rEnt) roster = JSON.parse(rEnt.data || "[]");
-      } catch (e) {}
+      let rows, roster;
+      if (!who && bus === "0") {
+        // Admin: every bus's marks merged, and the workers table grouped by bus.
+        rows = [];
+        const all = await readAllTable(cfg, "visits");
+        all.forEach(function (e) { let d = {}; try { d = JSON.parse(e.data || "{}"); } catch (err) {} d.i = e.RowKey; rows.push(d); });
+        roster = {};
+        const wall = await readAllTable(cfg, "workers");
+        wall.forEach(function (e) { let arr = []; try { arr = JSON.parse(e.data || "[]") || []; } catch (err) {} roster[String(e.PartitionKey || "")] = arr; });
+      } else {
+        const list = await readPartition(cfg, "visits", "b" + bus);
+        rows = list.map(function (e) { let d = {}; try { d = JSON.parse(e.data || "{}"); } catch (err) {} d.i = e.RowKey; return d; });
+        roster = [];
+        try {
+          const rEnt = await getEntity(cfg, "workers", "workers", bus);
+          if (rEnt) roster = JSON.parse(rEnt.data || "[]");
+        } catch (e) {}
+      }
       let plan = null;
       try {
         const pEnt = await getEntity(cfg, "plan", "plan", "plan");
@@ -279,7 +323,7 @@ async function delEntity(cfg, table, pk, rk) {
 async function getEntity(cfg, table, pk, rk) {
   const path = "/" + table + "(PartitionKey='" + pk + "',RowKey='" + rk + "')";
   const r = await tableReq(cfg, "GET", path, null);
-  if (r.status === 200 && r.body) return r.body;
+  if (r.status === 200 && r.body) { r.body._etag = (r.headers && (r.headers.etag || r.headers.ETag)) || null; return r.body; }
   return null;
 }
 async function readPartition(cfg, table, pk) {
@@ -292,6 +336,58 @@ async function readPartition(cfg, table, pk) {
     if (nextPK) extras.push("NextPartitionKey=" + encodeURIComponent(nextPK));
     if (nextRK) extras.push("NextRowKey=" + encodeURIComponent(nextRK));
     if (extras.length) p += "&" + extras.join("&");
+    const r = await tableReq(cfg, "GET", p, null);
+    if (r.status === 404) return all;
+    if (r.status !== 200) throw new Error("Read " + table + " failed: HTTP " + r.status + (r.raw ? " RAW: " + String(r.raw).slice(0, 300) : ""));
+    if (r.body && r.body.value) all = all.concat(r.body.value);
+    nextPK = r.headers["x-ms-continuation-nextpartitionkey"] || null;
+    nextRK = r.headers["x-ms-continuation-nextrowkey"] || null;
+    if (!nextPK && !nextRK) break;
+  }
+  return all;
+}
+// PUT an entity only if it has not changed since the read (etag) — or, with no
+// etag, only if it does not exist yet. Returns true on write, false on conflict.
+async function putEntityIf(cfg, table, pk, rk, data, etag) {
+  const path = "/" + table + "(PartitionKey='" + pk + "',RowKey='" + rk + "')";
+  const extra = etag ? { "If-Match": etag } : { "If-None-Match": "*" };
+  const r = await tableReq(cfg, "PUT", path, data, extra);
+  if (r.status === 204 || r.status === 201) return true;
+  if (r.status === 409 || r.status === 412) return false;
+  throw new Error("Put " + table + " failed: HTTP " + r.status + (r.raw ? " RAW: " + String(r.raw).slice(0, 300) : ""));
+}
+// Count one login attempt for a bus BEFORE the PIN is checked. Optimistic
+// concurrency (If-Match on the attempts row) means simultaneous guesses each
+// get their own count instead of all reading the same one and slipping past
+// the limit. Returns the new count, or null when the bus is locked (more than
+// 5 tries inside 15 minutes).
+async function bumpAttempts(cfg, bus, now) {
+  const rk = "bus" + bus;
+  for (let i = 0; i < 6; i++) {
+    let ent = null;
+    try { ent = await getEntity(cfg, "attempts", "attempts", rk); } catch (e) { ent = null; }
+    let att = {};
+    if (ent) { try { att = JSON.parse(ent.data || "{}") || {}; } catch (e) { att = {}; } }
+    const expired = att.first && now - att.first >= 15 * 60 * 1000;
+    const next = (ent && !expired && att.count) ? { count: att.count + 1, first: att.first } : { count: 1, first: now };
+    if (next.count > 5) return null;
+    let okW = false;
+    try { okW = await putEntityIf(cfg, "attempts", "attempts", rk, JSON.stringify(next), ent && ent._etag ? ent._etag : null); } catch (e) { okW = false; }
+    if (okW) return next.count;
+  }
+  return null; // could not get a clean write under contention: fail closed
+}
+// Read every row of a table across all partitions (paged). Used by the admin
+// pull, which returns the whole picture instead of one bus's partition.
+async function readAllTable(cfg, table) {
+  let all = [];
+  let nextPK = null, nextRK = null;
+  for (let i = 0; i < 100; i++) {
+    let p = "/" + table;
+    const extras = [];
+    if (nextPK) extras.push("NextPartitionKey=" + encodeURIComponent(nextPK));
+    if (nextRK) extras.push("NextRowKey=" + encodeURIComponent(nextRK));
+    if (extras.length) p += "?" + extras.join("&");
     const r = await tableReq(cfg, "GET", p, null);
     if (r.status === 404) return all;
     if (r.status !== 200) throw new Error("Read " + table + " failed: HTTP " + r.status + (r.raw ? " RAW: " + String(r.raw).slice(0, 300) : ""));
