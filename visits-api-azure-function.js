@@ -25,6 +25,8 @@
 //   {"action":"deltoken","token":"...","adminKey":"..."}         -> {"ok":true}   (admin)
 //
 // Tables used: visits, pins, attempts, tokens, workers, plan - created automatically on first use.
+// The church's 15 bus routes; every bus gets a workers row on plan push, empty or not.
+const ROSTER_BUSES = ["1", "2", "3", "5", "6", "8", "10", "11", "12", "13", "14", "15", "16", "19", "20"];
 // The "plan" table holds one row: the full picture (areas, groups, worker roster) the super admin
 // pushes; every device adopts a newer plan on pull, so areas and groups live on the server too.
 // Rows merge by timestamp on the server: a phone can only overwrite a house it
@@ -54,7 +56,7 @@ module.exports = async function (context, req) {
     const ADMIN = process.env.ADMIN_KEY || "";
     const isAdmin = !!(ADMIN && body.adminKey === ADMIN);
 
-    if (action === "ping") return out(200, { ok: true, time: new Date().toISOString() });
+    if (action === "ping") return out(200, { ok: true, time: new Date().toISOString(), ver: "v42" });
     if (action === "adminping") {
       if (!isAdmin) return out(403, { ok: false, error: "Admin key did not match" });
       return out(200, { ok: true });
@@ -207,7 +209,9 @@ module.exports = async function (context, req) {
       if (isAdmin && body.plan && typeof body.plan === "object") {
         await ensureTable(cfg, "plan");
         await putEntity(cfg, "plan", "plan", "plan", JSON.stringify(body.plan));
-        // file the worker roster per bus so each captain pulls their own workers
+        // file the worker roster per bus so each captain pulls their own workers.
+        // Every known bus gets a row, empty lists included, so moving a bus's
+        // last worker elsewhere clears the old list instead of leaving it behind.
         if (Array.isArray(body.plan.roster)) {
           await ensureTable(cfg, "workers");
           const byBus = {};
@@ -216,8 +220,10 @@ module.exports = async function (context, req) {
             const wb = String(w.bus || "0").replace(/[^0-9]/g, "") || "0";
             (byBus[wb] = byBus[wb] || []).push(w);
           });
-          for (const wb of Object.keys(byBus)) {
-            await putEntity(cfg, "workers", "workers", wb, JSON.stringify(byBus[wb]));
+          const buses = ROSTER_BUSES.slice();
+          Object.keys(byBus).forEach(function (wb) { if (buses.indexOf(wb) === -1) buses.push(wb); });
+          for (const wb of buses) {
+            await putEntity(cfg, "workers", "workers", wb, JSON.stringify(byBus[wb] || []));
           }
         }
       }
@@ -239,7 +245,7 @@ module.exports = async function (context, req) {
         all.forEach(function (e) { let d = {}; try { d = JSON.parse(e.data || "{}"); } catch (err) {} d.i = e.RowKey; rows.push(d); });
         roster = {};
         const wall = await readAllTable(cfg, "workers");
-        wall.forEach(function (e) { let arr = []; try { arr = JSON.parse(e.data || "[]") || []; } catch (err) {} roster[String(e.PartitionKey || "")] = arr; });
+        wall.forEach(function (e) { let arr = []; try { arr = JSON.parse(e.data || "[]") || []; } catch (err) {} roster[String(e.RowKey || "")] = arr; });
       } else {
         const list = await readPartition(cfg, "visits", "b" + bus);
         rows = list.map(function (e) { let d = {}; try { d = JSON.parse(e.data || "{}"); } catch (err) {} d.i = e.RowKey; return d; });
@@ -346,15 +352,24 @@ async function readPartition(cfg, table, pk) {
   }
   return all;
 }
-// PUT an entity only if it has not changed since the read (etag) — or, with no
-// etag, only if it does not exist yet. Returns true on write, false on conflict.
+// Write an entity only under a condition. With an etag: PUT with If-Match, so
+// the write lands only if the row has not changed since the read. With no
+// etag: create the row only if it is not there yet, through Insert Entity
+// (POST), which refuses with 409 when the row already exists. Azure Tables do
+// not honor If-None-Match on a replace, so a bare PUT would let simultaneous
+// first writers all through. Returns true on write, false on conflict.
 async function putEntityIf(cfg, table, pk, rk, data, etag) {
-  const path = "/" + table + "(PartitionKey='" + pk + "',RowKey='" + rk + "')";
-  const extra = etag ? { "If-Match": etag } : { "If-None-Match": "*" };
-  const r = await tableReq(cfg, "PUT", path, data, extra);
-  if (r.status === 204 || r.status === 201) return true;
-  if (r.status === 409 || r.status === 412) return false;
-  throw new Error("Put " + table + " failed: HTTP " + r.status + (r.raw ? " RAW: " + String(r.raw).slice(0, 300) : ""));
+  if (etag) {
+    const path = "/" + table + "(PartitionKey='" + pk + "',RowKey='" + rk + "')";
+    const r = await tableReq(cfg, "PUT", path, data, { "If-Match": etag });
+    if (r.status === 204 || r.status === 201) return true;
+    if (r.status === 409 || r.status === 412) return false;
+    throw new Error("Put " + table + " failed: HTTP " + r.status + (r.raw ? " RAW: " + String(r.raw).slice(0, 300) : ""));
+  }
+  const r = await tableReq(cfg, "POST", "/" + table, { PartitionKey: pk, RowKey: rk, data: data, ts: String(Date.now()) });
+  if (r.status === 201) return true;
+  if (r.status === 409) return false;
+  throw new Error("Insert " + table + " failed: HTTP " + r.status + (r.raw ? " RAW: " + String(r.raw).slice(0, 300) : ""));
 }
 // Count one login attempt for a bus BEFORE the PIN is checked. Optimistic
 // concurrency (If-Match on the attempts row) means simultaneous guesses each
@@ -368,12 +383,29 @@ async function bumpAttempts(cfg, bus, now) {
     try { ent = await getEntity(cfg, "attempts", "attempts", rk); } catch (e) { ent = null; }
     let att = {};
     if (ent) { try { att = JSON.parse(ent.data || "{}") || {}; } catch (e) { att = {}; } }
-    const expired = att.first && now - att.first >= 15 * 60 * 1000;
-    const next = (ent && !expired && att.count) ? { count: att.count + 1, first: att.first } : { count: 1, first: now };
-    if (next.count > 5) return null;
+    const expired = ent && att.first && now - att.first >= 15 * 60 * 1000;
+    if (ent && !expired) {
+      // Existing live window: raise the count under If-Match, so simultaneous
+      // guesses each get their own count instead of all reading the same one.
+      const next = { count: (att.count || 0) + 1, first: att.first || now };
+      if (next.count > 5) return null;
+      let okW = false;
+      try { okW = await putEntityIf(cfg, "attempts", "attempts", rk, JSON.stringify(next), ent._etag || null); } catch (e) { okW = false; }
+      if (okW) return next.count;
+      continue; // someone else wrote first: read again and retry
+    }
+    if (ent && expired) {
+      // Window over: reset to one try under If-Match (the row exists).
+      let okW = false;
+      try { okW = await putEntityIf(cfg, "attempts", "attempts", rk, JSON.stringify({ count: 1, first: now }), ent._etag || null); } catch (e) { okW = false; }
+      if (okW) return 1;
+      continue;
+    }
+    // No row yet: Insert Entity refuses with 409 when a simultaneous guess
+    // created it first, and the next pass takes the If-Match path above.
     let okW = false;
-    try { okW = await putEntityIf(cfg, "attempts", "attempts", rk, JSON.stringify(next), ent && ent._etag ? ent._etag : null); } catch (e) { okW = false; }
-    if (okW) return next.count;
+    try { okW = await putEntityIf(cfg, "attempts", "attempts", rk, JSON.stringify({ count: 1, first: now }), null); } catch (e) { okW = false; }
+    if (okW) return 1;
   }
   return null; // could not get a clean write under contention: fail closed
 }
