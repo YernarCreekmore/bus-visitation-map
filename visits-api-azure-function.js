@@ -138,6 +138,8 @@ module.exports = async function (context, req) {
 
     // ---- admin sign-in (before the auth gate) ----
     const adminNameOk = (n) => /^[A-Za-z][A-Za-z .'-]{1,39}$/.test(String(n || "").trim());
+    // RowKey-safe id for the admins/attempts tables: no spaces or quotes, so the SharedKey signature and OData addressing always match the URL. Display name stays in the row data.
+    const adminSlug = (n) => { let t = String(n || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, ""); return t || "admin"; };
     const adminPwOk = (p) => { const v = String(p || ""); return v.length >= 10 && v.length <= 128; };
 
     if (action === "ainit") {
@@ -152,7 +154,7 @@ module.exports = async function (context, req) {
       const active = list.filter(function (e) { let d = {}; try { d = JSON.parse(e.data || "{}"); } catch (err) { d = {}; } return d && d.active !== false; });
       if (active.length) return out(403, { ok: false, error: "Admins already exist. Sign in, then manage them on the Admins page." });
       const salt = require("crypto").randomBytes(8).toString("hex");
-      await putEntity(cfg, "admins", "admins", name.toLowerCase(), JSON.stringify({ name: name, salt: salt, hash: sha256hex(salt + ":" + pw), super: "1", active: true, created: new Date().toISOString() }));
+      await putEntity(cfg, "admins", "admins", adminSlug(name), JSON.stringify({ name: name, salt: salt, hash: sha256hex(salt + ":" + pw), super: "1", active: true, created: new Date().toISOString() }));
       return out(200, { ok: true, name: name });
     }
 
@@ -162,10 +164,10 @@ module.exports = async function (context, req) {
       if (!name || !pw) return out(400, { ok: false, error: "Type your name and password." });
       await ensureTable(cfg, "attempts");
       const now = Date.now();
-      const tried = await bumpAttemptsRaw(cfg, "admin:" + name.toLowerCase(), now);
+      const tried = await bumpAttemptsRaw(cfg, "admin:" + adminSlug(name), now);
       if (tried === null) return out(429, { ok: false, locked: true, error: "Too many wrong tries. Wait 15 minutes and try again." });
       await ensureTable(cfg, "admins");
-      const aent = await getEntity(cfg, "admins", "admins", name.toLowerCase());
+      const aent = await getEntity(cfg, "admins", "admins", adminSlug(name));
       let ok = false, isSup = false;
       if (aent) {
         let d = {}; try { d = JSON.parse(aent.data || "{}"); } catch (e) { d = {}; }
@@ -175,7 +177,7 @@ module.exports = async function (context, req) {
         const left = Math.max(0, 5 - tried);
         return out(200, { ok: false, error: "That name and password do not match." + (left <= 2 ? " " + left + " tries left before a 15 minute wait." : "") });
       }
-      await delEntity(cfg, "attempts", "attempts", "admin:" + name.toLowerCase());
+      await delEntity(cfg, "attempts", "attempts", "admin:" + adminSlug(name));
       const token = require("crypto").randomBytes(24).toString("hex");
       await ensureTable(cfg, "tokens");
       await putEntity(cfg, "tokens", "admin", token, JSON.stringify({ role: "admin", name: name, super: !!isSup, created: new Date().toISOString() }));
@@ -202,7 +204,7 @@ module.exports = async function (context, req) {
     async function adminConfirmOk(c) {
       if (adminIsKey) return c === ADMIN;
       if (whoAdmin) {
-        const aent = await getEntity(cfg, "admins", "admins", String(whoAdmin.name).toLowerCase());
+        const aent = await getEntity(cfg, "admins", "admins", adminSlug(String(whoAdmin.name)));
         if (aent) { let d = {}; try { d = JSON.parse(aent.data || "{}"); } catch (e) { d = {}; } if (d && d.active !== false) return !!(d.salt && d.hash && sha256hex(d.salt + ":" + c) === d.hash); }
       }
       return false;
@@ -228,10 +230,10 @@ module.exports = async function (context, req) {
       if (!adminNameOk(name)) return out(400, { ok: false, error: "Type a name (letters, spaces, apostrophes, hyphens)." });
       if (!adminPwOk(pw)) return out(400, { ok: false, error: "The password must be at least 10 characters." });
       await ensureTable(cfg, "admins");
-      const ex = await getEntity(cfg, "admins", "admins", name.toLowerCase());
+      const ex = await getEntity(cfg, "admins", "admins", adminSlug(name));
       if (ex) { let d = {}; try { d = JSON.parse(ex.data || "{}"); } catch (e) { d = {}; } if (d && d.active !== false) return out(409, { ok: false, error: "An admin with that name already exists." }); }
       const salt = require("crypto").randomBytes(8).toString("hex");
-      await putEntity(cfg, "admins", "admins", name.toLowerCase(), JSON.stringify({ name: name, salt: salt, hash: sha256hex(salt + ":" + pw), super: "0", active: true, created: new Date().toISOString() }));
+      await putEntity(cfg, "admins", "admins", adminSlug(name), JSON.stringify({ name: name, salt: salt, hash: sha256hex(salt + ":" + pw), super: "0", active: true, created: new Date().toISOString() }));
       return out(200, { ok: true, name: name });
     }
 
@@ -240,12 +242,12 @@ module.exports = async function (context, req) {
       const name = String(body.name || "").trim();
       const pw = String(body.password || "");
       if (!adminPwOk(pw)) return out(400, { ok: false, error: "The password must be at least 10 characters." });
-      const aent = await getEntity(cfg, "admins", "admins", name.toLowerCase());
+      const aent = await getEntity(cfg, "admins", "admins", adminSlug(name));
       if (!aent) return out(404, { ok: false, error: "No admin with that name." });
       let d = {}; try { d = JSON.parse(aent.data || "{}"); } catch (e) { d = {}; }
       const salt = require("crypto").randomBytes(8).toString("hex");
       d.salt = salt; d.hash = sha256hex(salt + ":" + pw); if (d.active === undefined) d.active = true;
-      await putEntity(cfg, "admins", "admins", name.toLowerCase(), JSON.stringify(d));
+      await putEntity(cfg, "admins", "admins", adminSlug(name), JSON.stringify(d));
       return out(200, { ok: true, name: name });
     }
 
@@ -254,13 +256,13 @@ module.exports = async function (context, req) {
       if (!isSuper) return out(403, { ok: false, error: "Only the super admin can remove admins." });
       const name = String(body.name || "").trim();
       if (!(await adminConfirmOk(String(body.confirm || "")))) return out(403, { ok: false, error: "That password did not match." });
-      const low = name.toLowerCase();
+      const low = adminSlug(name);
       const aent = await getEntity(cfg, "admins", "admins", low);
       if (!aent) return out(404, { ok: false, error: "No admin with that name." });
       await delEntity(cfg, "admins", "admins", low);
       const tl = await readPartition(cfg, "tokens", "admin");
       const kills = [];
-      tl.forEach(function (e) { let d = {}; try { d = JSON.parse(e.data || "{}"); } catch (err) { d = {}; } if (d && d.role === "admin" && String(d.name || "").toLowerCase() === low) kills.push(delEntity(cfg, "tokens", "admin", e.RowKey)); });
+      tl.forEach(function (e) { let d = {}; try { d = JSON.parse(e.data || "{}"); } catch (err) { d = {}; } if (d && d.role === "admin" && adminSlug(String(d.name || "")) === low) kills.push(delEntity(cfg, "tokens", "admin", e.RowKey)); });
       for (let i = 0; i < kills.length; i += 8) await Promise.all(kills.slice(i, i + 8));
       return out(200, { ok: true, name: name });
     }
