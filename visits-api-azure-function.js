@@ -24,7 +24,22 @@
 //   {"action":"listtokens","adminKey":"..."}                     -> {"ok":true,"tokens":[...]}  (admin)
 //   {"action":"deltoken","token":"...","adminKey":"..."}         -> {"ok":true}   (admin)
 //
-// Tables used: visits, pins, attempts, tokens, workers, plan - created automatically on first use.
+//   {"action":"ainit","name":"Yernar","password":"10+ chars"}    -> {"ok":true}  (one-time: only while zero admins exist)
+//   {"action":"alogin","name":"...","password":"..."}            -> {"ok":true,"token":"..."}  (rate-limited; send the token back as adminKey "atok:<token>")
+//   {"action":"acheck","token":"..."}                            -> {"ok":true,"name":"...","super":bool}
+//   {"action":"alist","adminKey":"..."}                          -> {"ok":true,"admins":[...]}  (super only)
+//   {"action":"aadd","adminKey":"...","name":"...","password":"10+ chars"} -> {"ok":true}  (super only)
+//   {"action":"apass","adminKey":"...","name":"...","password":"10+ chars"} -> {"ok":true}  (super only)
+//   {"action":"adel","adminKey":"...","name":"...","confirm":"password or admin key"} -> {"ok":true}  (super only, sensitive)
+//   {"action":"sconfirm","adminKey":"...","confirm":"password or admin key"} -> {"ok":true}  (admin; the sensitive-action password check)
+//
+// Tables used: visits, pins, attempts, tokens, workers, plan, admins - created automatically on first use.
+// Admin accounts: an admin signs in with a plain name and a password (10+ chars,
+// salted+hashed like PINs, 5 wrong tries locks the name for 15 minutes). Each
+// sign-in gets a session token; sending it back as adminKey "atok:<token>" works
+// anywhere the raw ADMIN_KEY works, and removing an admin kills their sessions.
+// Sensitive actions (removing an admin, deleting a captain PIN) ask the caller to
+// re-type their password (admin accounts) or the admin key (key sessions), checked here.
 // The church's 15 bus routes; every bus gets a workers row on plan push, empty or not.
 const ROSTER_BUSES = ["1", "2", "3", "5", "6", "8", "10", "11", "12", "13", "14", "15", "16", "19", "20"];
 // The "plan" table holds one row: the full picture (areas, groups, worker roster) the super admin
@@ -54,9 +69,26 @@ module.exports = async function (context, req) {
     const cfg = parseConn(conn);
     if (!cfg || !cfg.name || !cfg.key) return out(500, { ok: false, error: "Could not read the storage connection string" });
     const ADMIN = process.env.ADMIN_KEY || "";
-    const isAdmin = !!(ADMIN && body.adminKey === ADMIN);
+    // Auth: the super admin sends the ADMIN_KEY, or an admin signs in with a
+    // name + password and sends their session token back as adminKey "atok:<token>".
+    let whoAdmin = null; // {name, super} when the caller is a signed-in admin
+    let adminIsKey = false;
+    try {
+      const ak = String(body.adminKey || "");
+      if (ADMIN && ak === ADMIN) { adminIsKey = true; }
+      else if (ak.slice(0, 5) === "atok:") {
+        const tk = ak.slice(5).replace(/[^A-Za-z0-9]/g, "");
+        if (tk) {
+          await ensureTable(cfg, "tokens");
+          const tent = await getEntity(cfg, "tokens", "admin", tk);
+          if (tent) { let d = {}; try { d = JSON.parse(tent.data || "{}"); } catch (e) { d = {}; } if (d && d.role === "admin" && d.name) whoAdmin = { name: d.name, super: d.super === true || d.super === "1" }; }
+        }
+      }
+    } catch (e) { whoAdmin = null; }
+    const isAdmin = adminIsKey || !!whoAdmin;
+    const isSuper = adminIsKey || !!(whoAdmin && whoAdmin.super);
 
-    if (action === "ping") return out(200, { ok: true, time: new Date().toISOString(), ver: "v42" });
+    if (action === "ping") return out(200, { ok: true, time: new Date().toISOString(), ver: "v43" });
     if (action === "adminping") {
       if (!isAdmin) return out(403, { ok: false, error: "Admin key did not match" });
       return out(200, { ok: true });
@@ -104,7 +136,134 @@ module.exports = async function (context, req) {
       return out(200, { ok: true, token: token });
     }
 
-    if (!who && !isAdmin) return out(401, { ok: false, error: "Sign in first." });
+    // ---- admin sign-in (before the auth gate) ----
+    const adminNameOk = (n) => /^[A-Za-z][A-Za-z .'-]{1,39}$/.test(String(n || "").trim());
+    const adminPwOk = (p) => { const v = String(p || ""); return v.length >= 10 && v.length <= 128; };
+
+    if (action === "ainit") {
+      // One-time setup: only works while zero active admins exist.
+      if (!ADMIN) return out(500, { ok: false, error: "ADMIN_KEY is not set on the function app" });
+      const name = String(body.name || "").trim();
+      const pw = String(body.password || "");
+      if (!adminNameOk(name)) return out(400, { ok: false, error: "Type a name (letters, spaces, apostrophes, hyphens)." });
+      if (!adminPwOk(pw)) return out(400, { ok: false, error: "The password must be at least 10 characters." });
+      await ensureTable(cfg, "admins");
+      const list = await readPartition(cfg, "admins", "admins");
+      const active = list.filter(function (e) { let d = {}; try { d = JSON.parse(e.data || "{}"); } catch (err) { d = {}; } return d && d.active !== false; });
+      if (active.length) return out(403, { ok: false, error: "Admins already exist. Sign in, then manage them on the Admins page." });
+      const salt = require("crypto").randomBytes(8).toString("hex");
+      await putEntity(cfg, "admins", "admins", name.toLowerCase(), JSON.stringify({ name: name, salt: salt, hash: sha256hex(salt + ":" + pw), super: "1", active: true, created: new Date().toISOString() }));
+      return out(200, { ok: true, name: name });
+    }
+
+    if (action === "alogin") {
+      const name = String(body.name || "").trim();
+      const pw = String(body.password || "");
+      if (!name || !pw) return out(400, { ok: false, error: "Type your name and password." });
+      await ensureTable(cfg, "attempts");
+      const now = Date.now();
+      const tried = await bumpAttemptsRaw(cfg, "admin:" + name.toLowerCase(), now);
+      if (tried === null) return out(429, { ok: false, locked: true, error: "Too many wrong tries. Wait 15 minutes and try again." });
+      await ensureTable(cfg, "admins");
+      const aent = await getEntity(cfg, "admins", "admins", name.toLowerCase());
+      let ok = false, isSup = false;
+      if (aent) {
+        let d = {}; try { d = JSON.parse(aent.data || "{}"); } catch (e) { d = {}; }
+        if (d && d.active !== false && d.salt && d.hash) { ok = sha256hex(d.salt + ":" + pw) === d.hash; isSup = d.super === "1" || d.super === 1 || d.super === true; }
+      }
+      if (!ok) {
+        const left = Math.max(0, 5 - tried);
+        return out(200, { ok: false, error: "That name and password do not match." + (left <= 2 ? " " + left + " tries left before a 15 minute wait." : "") });
+      }
+      await delEntity(cfg, "attempts", "attempts", "admin:" + name.toLowerCase());
+      const token = require("crypto").randomBytes(24).toString("hex");
+      await ensureTable(cfg, "tokens");
+      await putEntity(cfg, "tokens", "admin", token, JSON.stringify({ role: "admin", name: name, super: !!isSup, created: new Date().toISOString() }));
+      return out(200, { ok: true, token: token, name: name, super: !!isSup });
+    }
+
+    if (action === "acheck") {
+      const tk = String(body.token || "").replace(/[^A-Za-z0-9]/g, "");
+      if (!tk) return out(400, { ok: false, error: "Missing token" });
+      await ensureTable(cfg, "tokens");
+      const tent = await getEntity(cfg, "tokens", "admin", tk);
+      if (!tent) return out(401, { ok: false, sessionDead: true, error: "Your admin session ended. Sign in again." });
+      let d = {}; try { d = JSON.parse(tent.data || "{}"); } catch (e) { d = {}; }
+      if (!d || d.role !== "admin" || !d.name) return out(401, { ok: false, sessionDead: true, error: "Your admin session ended. Sign in again." });
+      return out(200, { ok: true, name: d.name, super: d.super === true || d.super === "1" });
+    }
+
+    if (!who && !isAdmin) {
+      const deadTok = String(body.adminKey || "").slice(0, 5) === "atok:";
+      return out(401, deadTok ? { ok: false, sessionDead: true, error: "Your admin session ended. Sign in again." } : { ok: false, error: "Sign in first." });
+    }
+
+    // ---- sensitive-action password check + admin management ----
+    async function adminConfirmOk(c) {
+      if (adminIsKey) return c === ADMIN;
+      if (whoAdmin) {
+        const aent = await getEntity(cfg, "admins", "admins", String(whoAdmin.name).toLowerCase());
+        if (aent) { let d = {}; try { d = JSON.parse(aent.data || "{}"); } catch (e) { d = {}; } if (d && d.active !== false) return !!(d.salt && d.hash && sha256hex(d.salt + ":" + c) === d.hash); }
+      }
+      return false;
+    }
+
+    if (action === "sconfirm") {
+      if (!(await adminConfirmOk(String(body.confirm || "")))) return out(403, { ok: false, error: "That password did not match." });
+      return out(200, { ok: true });
+    }
+
+    if (action === "alist") {
+      if (!isSuper) return out(403, { ok: false, error: "Only the super admin can manage admins." });
+      await ensureTable(cfg, "admins");
+      const list = await readPartition(cfg, "admins", "admins");
+      const admins = list.map(function (e) { let d = {}; try { d = JSON.parse(e.data || "{}"); } catch (err) { d = {}; } return { name: (d && d.name) || e.RowKey, super: !!(d && (d.super === "1" || d.super === 1 || d.super === true)), active: !d || d.active !== false, created: (d && d.created) || "" }; }).filter(function (a) { return a.active; });
+      return out(200, { ok: true, admins: admins, you: whoAdmin ? whoAdmin.name : "", keyAuth: adminIsKey });
+    }
+
+    if (action === "aadd") {
+      if (!isSuper) return out(403, { ok: false, error: "Only the super admin can add admins." });
+      const name = String(body.name || "").trim();
+      const pw = String(body.password || "");
+      if (!adminNameOk(name)) return out(400, { ok: false, error: "Type a name (letters, spaces, apostrophes, hyphens)." });
+      if (!adminPwOk(pw)) return out(400, { ok: false, error: "The password must be at least 10 characters." });
+      await ensureTable(cfg, "admins");
+      const ex = await getEntity(cfg, "admins", "admins", name.toLowerCase());
+      if (ex) { let d = {}; try { d = JSON.parse(ex.data || "{}"); } catch (e) { d = {}; } if (d && d.active !== false) return out(409, { ok: false, error: "An admin with that name already exists." }); }
+      const salt = require("crypto").randomBytes(8).toString("hex");
+      await putEntity(cfg, "admins", "admins", name.toLowerCase(), JSON.stringify({ name: name, salt: salt, hash: sha256hex(salt + ":" + pw), super: "0", active: true, created: new Date().toISOString() }));
+      return out(200, { ok: true, name: name });
+    }
+
+    if (action === "apass") {
+      if (!isSuper) return out(403, { ok: false, error: "Only the super admin can set passwords." });
+      const name = String(body.name || "").trim();
+      const pw = String(body.password || "");
+      if (!adminPwOk(pw)) return out(400, { ok: false, error: "The password must be at least 10 characters." });
+      const aent = await getEntity(cfg, "admins", "admins", name.toLowerCase());
+      if (!aent) return out(404, { ok: false, error: "No admin with that name." });
+      let d = {}; try { d = JSON.parse(aent.data || "{}"); } catch (e) { d = {}; }
+      const salt = require("crypto").randomBytes(8).toString("hex");
+      d.salt = salt; d.hash = sha256hex(salt + ":" + pw); if (d.active === undefined) d.active = true;
+      await putEntity(cfg, "admins", "admins", name.toLowerCase(), JSON.stringify(d));
+      return out(200, { ok: true, name: name });
+    }
+
+    if (action === "adel") {
+      // Sensitive: removing an admin ends their access and sessions right away.
+      if (!isSuper) return out(403, { ok: false, error: "Only the super admin can remove admins." });
+      const name = String(body.name || "").trim();
+      if (!(await adminConfirmOk(String(body.confirm || "")))) return out(403, { ok: false, error: "That password did not match." });
+      const low = name.toLowerCase();
+      const aent = await getEntity(cfg, "admins", "admins", low);
+      if (!aent) return out(404, { ok: false, error: "No admin with that name." });
+      await delEntity(cfg, "admins", "admins", low);
+      const tl = await readPartition(cfg, "tokens", "admin");
+      const kills = [];
+      tl.forEach(function (e) { let d = {}; try { d = JSON.parse(e.data || "{}"); } catch (err) { d = {}; } if (d && d.role === "admin" && String(d.name || "").toLowerCase() === low) kills.push(delEntity(cfg, "tokens", "admin", e.RowKey)); });
+      for (let i = 0; i < kills.length; i += 8) await Promise.all(kills.slice(i, i + 8));
+      return out(200, { ok: true, name: name });
+    }
 
     if (action === "setpin") {
       if (!isAdmin) return out(403, { ok: false, error: "Not authorized" });
@@ -115,7 +274,12 @@ module.exports = async function (context, req) {
       if (pin.length === 6) {
         const salt = require("crypto").randomBytes(8).toString("hex");
         await putEntity(cfg, "pins", "pins", bus, JSON.stringify({ salt: salt, hash: sha256hex(salt + ":" + pin) }));
-      } else await delEntity(cfg, "pins", "pins", bus);
+      } else {
+        // Deleting a PIN is irrevocable: the caller must re-type their password
+        // (admin accounts) or the admin key (break-glass key sessions).
+        if (!(await adminConfirmOk(String(body.confirm || "")))) return out(403, { ok: false, error: "Type your password to confirm deleting the PIN." });
+        await delEntity(cfg, "pins", "pins", bus);
+      }
       await delEntity(cfg, "attempts", "attempts", "bus" + bus);
       return out(200, { ok: true });
     }
@@ -376,8 +540,7 @@ async function putEntityIf(cfg, table, pk, rk, data, etag) {
 // get their own count instead of all reading the same one and slipping past
 // the limit. Returns the new count, or null when the bus is locked (more than
 // 5 tries inside 15 minutes).
-async function bumpAttempts(cfg, bus, now) {
-  const rk = "bus" + bus;
+async function bumpAttemptsRaw(cfg, rk, now) {
   for (let i = 0; i < 6; i++) {
     let ent = null;
     try { ent = await getEntity(cfg, "attempts", "attempts", rk); } catch (e) { ent = null; }
@@ -409,6 +572,7 @@ async function bumpAttempts(cfg, bus, now) {
   }
   return null; // could not get a clean write under contention: fail closed
 }
+async function bumpAttempts(cfg, bus, now) { return bumpAttemptsRaw(cfg, "bus" + bus, now); }
 // Read every row of a table across all partitions (paged). Used by the admin
 // pull, which returns the whole picture instead of one bus's partition.
 async function readAllTable(cfg, table) {
