@@ -1,5 +1,8 @@
 # Code review: Bus Visitation Map
 
+> **Historical snapshot, not current.** This review covers v26 as it stood on Dec 21, 2026 (commit `a3e7272`), and it has not been maintained since by design: it records what one review found that day. The blockers below were fixed in later versions (unmarked houses became tappable in every view, all 15 buses got traced outlines and house data, sync and the security floor were rebuilt, admin accounts with sign-in landed in v43-v45).
+> For the current state of the app, read `AGENTS.md`: it is the living document and the source of truth for reviewers.
+
 - **Version reviewed:** `a3e7272` (v26 plus `AGENTS.md`), 2026-12-21
 - **Files:** `index.html`, `visits-api-azure-function.js`, `AGENTS.md`
 - **No app code was changed.** This file is the only addition.
