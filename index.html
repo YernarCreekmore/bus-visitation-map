@@ -197,17 +197,21 @@ var COUNTS_DIRTY=true, COMB_CACHE={};
 function busCountsText(){
   var act=Object.keys(BUS_SHOW).filter(function(b){ return BUS_SHOW[b]===true&&BUS_TERR[b]; });
   var key=act.join(",")+"|"+(COUNTS_DIRTY?"d":"c");
-  if(!COUNTS_DIRTY&&COMB_CACHE.v!==undefined) return COMB_CACHE.v;
+  if(!COUNTS_DIRTY&&COMB_CACHE.k===key) return COMB_CACHE.v;
   var out="";
   if(act.length===1){
-    var c1=busZoneCounts(act[0]);
-    out="Bus "+act[0]+" \u00b7 "+c1.zf+" of "+c1.zt+" zones green \u00b7 "+c1.done+"/"+c1.tot+" houses marked ("+Math.round(100*c1.done/Math.max(1,c1.tot))+"%)";
+    var c1=busZoneCountsAny(act[0]);
+    out="Bus "+act[0]+" · "+c1.zf+" of "+c1.zt+" zones green · "+c1.done+"/"+c1.tot+" houses marked ("+Math.round(100*c1.done/Math.max(1,c1.tot))+"%)";
+  } else if(act.length>1){
+    var zf2=0,zt2=0,done2=0,tot2=0;
+    act.forEach(function(b){ var c=busZoneCountsAny(b); zf2+=c.zf; zt2+=c.zt; done2+=c.done; tot2+=c.tot; });
+    out="Buses "+act.join(" & ")+" · "+zf2+" of "+zt2+" zones green · "+done2+"/"+tot2+" houses marked ("+Math.round(100*done2/Math.max(1,tot2))+"%)";
   } else {
     var zf=0,zt=0,done=0,tot=0;
-    Object.keys(BUS_TERR).forEach(function(b){ var c=busZoneCounts(b); zf+=c.zf; zt+=c.zt; done+=c.done; tot+=c.tot; });
-    out="All "+Object.keys(BUS_TERR).length+" buses \u00b7 "+zf+" of "+zt+" zones green \u00b7 "+done+"/"+tot+" houses marked ("+Math.round(100*done/Math.max(1,tot))+"%)";
+    Object.keys(BUS_TERR).forEach(function(b){ var c=busZoneCountsAny(b); zf+=c.zf; zt+=c.zt; done+=c.done; tot+=c.tot; });
+    out="All "+Object.keys(BUS_TERR).length+" buses · "+zf+" of "+zt+" zones green · "+done+"/"+tot+" houses marked ("+Math.round(100*done/Math.max(1,tot))+"%)";
   }
-  COMB_CACHE={v:out}; COUNTS_DIRTY=false;
+  COMB_CACHE={k:key,v:out}; COUNTS_DIRTY=false;
   return out;
 }
 function groupHouses(){
@@ -712,11 +716,17 @@ function workerRemove(id){
   } else kill();
 }
 function adminZonesHtml(){
-  const t=zoneTotals();
+  var act=Object.keys(BUS_SHOW).filter(function(b){ return BUS_SHOW[b]===true&&BUS_TERR[b]; });
+  var sel,label;
+  if(!act.length){ sel=Object.keys(BUS_TERR); label="All "+sel.length+" buses"; }
+  else if(act.length===1){ sel=act; label="Bus "+act[0]; }
+  else { sel=act; label="Buses "+act.join(" & "); }
+  var zf=0,zt=0,done=0,tot=0;
+  sel.forEach(function(b){ var c=busZoneCountsAny(b); zf+=c.zf; zt+=c.zt; done+=c.done; tot+=c.tot; });
   let h='<div class="ahead" style="margin-top:0">Zones (quadrant tracker)</div>';
-  h+='<div style="font-size:11px;color:#64748b;margin-bottom:6px">The 24 fixed quadrants. They color themselves from the marks inside: green when every workable house is marked, amber when some, white when none.</div>';
-  h+='<div class="arow"><span>Zones green</span><b>'+zoneDoneCount()+' / '+zones.length+'</b></div>';
-  h+='<div class="arow"><span>Houses marked</span><b>'+t.done+' / '+t.tot+' ('+Math.round(100*t.done/Math.max(1,t.tot))+'%)</b></div>';
+  h+='<div style="font-size:11px;color:#64748b;margin-bottom:6px">'+label+'. Quadrants color themselves from the marks inside: green when every workable house is marked, amber when some, white when none.</div>';
+  h+='<div class="arow"><span>Zones green</span><b>'+zf+' / '+zt+'</b></div>';
+  h+='<div class="arow"><span>Houses marked</span><b>'+done+' / '+tot+' ('+Math.round(100*done/Math.max(1,tot))+'%)</b></div>';
   h+='<div class="arow"><span>Admin mode</span><b>'+(adminMode?"on":"off")+'</b></div>';
   h+='<div style="margin:2px 0 8px"><button class="cbtn" style="padding:3px 8px;font-size:11px" onclick="toggleAdminMode()">'+(adminMode?"Turn off":"Turn on")+'</button></div>';
   h+='<div style="font-size:11px;color:#64748b;margin-top:2px">Admin mode on: long-press (or right-click) a zone on the Map to mark it done, or undo that. Workers leave this off.</div>';
@@ -1490,17 +1500,21 @@ var COUNTS_DIRTY=true, COMB_CACHE={};
 function busCountsText(){
   var act=Object.keys(BUS_SHOW).filter(function(b){ return BUS_SHOW[b]===true&&BUS_TERR[b]; });
   var key=act.join(",")+"|"+(COUNTS_DIRTY?"d":"c");
-  if(!COUNTS_DIRTY&&COMB_CACHE.v!==undefined) return COMB_CACHE.v;
+  if(!COUNTS_DIRTY&&COMB_CACHE.k===key) return COMB_CACHE.v;
   var out="";
   if(act.length===1){
-    var c1=busZoneCounts(act[0]);
-    out="Bus "+act[0]+" \u00b7 "+c1.zf+" of "+c1.zt+" zones green \u00b7 "+c1.done+"/"+c1.tot+" houses marked ("+Math.round(100*c1.done/Math.max(1,c1.tot))+"%)";
+    var c1=busZoneCountsAny(act[0]);
+    out="Bus "+act[0]+" · "+c1.zf+" of "+c1.zt+" zones green · "+c1.done+"/"+c1.tot+" houses marked ("+Math.round(100*c1.done/Math.max(1,c1.tot))+"%)";
+  } else if(act.length>1){
+    var zf2=0,zt2=0,done2=0,tot2=0;
+    act.forEach(function(b){ var c=busZoneCountsAny(b); zf2+=c.zf; zt2+=c.zt; done2+=c.done; tot2+=c.tot; });
+    out="Buses "+act.join(" & ")+" · "+zf2+" of "+zt2+" zones green · "+done2+"/"+tot2+" houses marked ("+Math.round(100*done2/Math.max(1,tot2))+"%)";
   } else {
     var zf=0,zt=0,done=0,tot=0;
-    Object.keys(BUS_TERR).forEach(function(b){ var c=busZoneCounts(b); zf+=c.zf; zt+=c.zt; done+=c.done; tot+=c.tot; });
-    out="All "+Object.keys(BUS_TERR).length+" buses \u00b7 "+zf+" of "+zt+" zones green \u00b7 "+done+"/"+tot+" houses marked ("+Math.round(100*done/Math.max(1,tot))+"%)";
+    Object.keys(BUS_TERR).forEach(function(b){ var c=busZoneCountsAny(b); zf+=c.zf; zt+=c.zt; done+=c.done; tot+=c.tot; });
+    out="All "+Object.keys(BUS_TERR).length+" buses · "+zf+" of "+zt+" zones green · "+done+"/"+tot+" houses marked ("+Math.round(100*done/Math.max(1,tot))+"%)";
   }
-  COMB_CACHE={v:out}; COUNTS_DIRTY=false;
+  COMB_CACHE={k:key,v:out}; COUNTS_DIRTY=false;
   return out;
 }
 function groupHouses(){
@@ -1740,6 +1754,7 @@ function isTokCred(){ return !!(AZ.cfg&&AZ.cfg.adminKey&&String(AZ.cfg.adminKey)
 function powerAdminsHtml(){
   let h='<div class="ahead" style="margin-top:0">Admin accounts</div>';
   h+='<div style="font-size:11px;color:#64748b;margin-bottom:8px">Admins sign in with their name and a password (10+ characters) instead of the admin key. Each sign-in gets its own session, so removing an admin cuts their access right away. Your admin key keeps working as the break-glass way in.</div>';
+  if(isTokCred()) h+='<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap"><span style="font-size:11px;color:#64748b">Signed in as <b>'+escA((AZ.cfg&&AZ.cfg.adminName)||"an admin")+'</b></span><button class="cbtn" style="padding:3px 10px;font-size:11px" onclick="admSignOut()">Sign out</button></div>';
   h+='<div id="admListBox">'+(ADMINS_CUR?adminsListInner(ADMINS_CUR):'<div style="font-size:12px;color:#64748b">Loading admins...</div>')+'</div>';
   setTimeout(refreshAdmins,60);
   return h;
@@ -1758,7 +1773,7 @@ function adminsListInner(list){
   h+='<div style="display:flex;flex-direction:column;gap:6px;max-width:420px">';
   list.forEach(function(a){
     const q=JSON.stringify(a.name).replace(/"/g,"&quot;");
-    h+='<div class="pw" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="font-size:13px">'+escA(a.name)+'</b>'+(a.super?'<span style="font-size:10px;background:#47779f;color:#fff;border-radius:999px;padding:1px 7px;font-weight:700">super</span>':'')+'<span style="font-size:11px;color:#94a3b8;margin-left:auto">'+escA((a.created||"").slice(0,10))+'</span>'+(canManage?'<button class="cbtn" style="padding:3px 8px;font-size:11px" onclick="admSetPass('+q+')">Set password</button><button class="cbtn" style="padding:3px 8px;font-size:11px;border-color:#b91c1c;color:#b91c1c" onclick="admRemove('+q+')">Remove</button>':'')+'</div>';
+    h+='<div class="pw" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="font-size:13px">'+escA(a.name)+'</b>'+(a.super?'<span style="font-size:10px;background:#47779f;color:#fff;border-radius:999px;padding:1px 7px;font-weight:700">super</span>':'')+'<span style="font-size:11px;color:#94a3b8;margin-left:auto">'+escA((a.created||"").slice(0,10))+'</span>'+(canManage?'<button class="cbtn" style="padding:3px 8px;font-size:11px" onclick="admSetPass('+q+')">Set password</button><button class="cbtn" style="padding:3px 8px;font-size:11px" onclick="admForceOut('+q+')">Force out</button><button class="cbtn" style="padding:3px 8px;font-size:11px;border-color:#b91c1c;color:#b91c1c" onclick="admRemove('+q+')">Remove</button>':'')+'</div>';
   });
   h+='</div>';
   if(canManage){
@@ -1796,6 +1811,15 @@ function admAdd(){
   if(!nm.trim()){ if(msg) msg.textContent="Type a name."; return; }
   if(p1.length<10){ if(msg) msg.textContent="The password must be at least 10 characters."; return; }
   azPost({action:"aadd",name:nm.trim(),password:p1},function(d){ if(d&&d.ok){ ADMINS_CUR=null; refreshAdmins(); } else if(msg) msg.textContent=((d&&(d.error||d.msg))||"Could not add the admin."); });
+}
+function admSignOut(){
+  try{ delete AZ.cfg.adminKey; delete AZ.cfg.adminName; localStorage.setItem("brm_azure",JSON.stringify(AZ.cfg)); }catch(e){}
+  showAdminGate();
+}
+function admForceOut(name){
+  azConfirm("Force sign out","This ends "+escA(name)+"'s admin session everywhere. The account and password stay; they just sign in again.",function(){
+    azPost({action:"akill",name:name,adminKey:AZ.cfg.adminKey},function(d){ if(d&&d.ok){ ADMINS_CUR=null; refreshAdmins(); } else alert("Could not force the sign-out"+((d&&(d.error||d.msg))?": "+(d.error||d.msg):".")); });
+  });
 }
 function admRemove(name){
   azConfirm("Remove admin","This removes "+escA(name)+"'s admin sign-in right away and ends their sessions. This cannot be undone. Type your password (or your admin key) to confirm.",function(conf){
@@ -2223,6 +2247,7 @@ function busZoneData(bn){
   for(let i=0;i<HOUSEPTS.length;i++){
     const h=HOUSEPTS[i];
     if(h[0]<a0||h[0]>a1||h[1]<o0||h[1]>o1) continue;
+    if(houseBusOf(i)!==bn) continue;
     let inT=false;
     for(let k=0;k<rings.length;k++){ if(pip(h[0],h[1],rings[k])){ inT=true; break; } }
     if(!inT) continue;
@@ -2241,6 +2266,10 @@ function busZoneStatus(bn,zi){
   if(done>=work) return "full";
   if(done>0) return "partial";
   return "untouched";
+}
+function busZoneCountsAny(bn){
+  if(String(bn)==="8"){ const t=zoneTotals(); return {done:t.done,tot:t.tot,zf:zoneDoneCount(),zt:t.zones,zs:null}; }
+  return busZoneCounts(bn);
 }
 function busZoneCounts(bn){
   bn=String(bn);
@@ -2598,7 +2627,7 @@ function azRenderStatus(extra){
 }
 function azurePowerHtml(){
   const c=AZ.cfg||{};
-  let h='<div class="ahead" style="margin-top:0">Azure sync <span style="font-size:12px;font-weight:normal;color:#64748b">v43</span></div>';
+  let h='<div class="ahead" style="margin-top:0">Azure sync <span style="font-size:12px;font-weight:normal;color:#64748b">v46</span></div>';
   h+='<div style="font-size:11px;color:#64748b;margin-bottom:8px">Connects this app to the visits table in your Azure storage account through a tiny go-between function. Once it is set up, marks made on any phone flow into the table and every phone pulls the latest. Until then everything still saves on each phone, as it does now.</div>';
   h+='<div style="display:flex;flex-direction:column;gap:6px;max-width:520px">';
   h+='<input id="azUrl" style="padding:8px 10px;border:1.5px solid #cbd5e1;border-radius:10px;font-size:13px" placeholder="Function URL (https://....azurewebsites.net/api/visits)" value="'+escA(c.url||"")+'">';

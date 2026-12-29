@@ -31,6 +31,7 @@
 //   {"action":"aadd","adminKey":"...","name":"...","password":"10+ chars"} -> {"ok":true}  (super only)
 //   {"action":"apass","adminKey":"...","name":"...","password":"10+ chars"} -> {"ok":true}  (super only)
 //   {"action":"adel","adminKey":"...","name":"...","confirm":"password or admin key"} -> {"ok":true}  (super only, sensitive)
+//   {"action":"akill","adminKey":"...","name":"..."}                   -> {"ok":true,"killed":N}  (super only: force-sign-out an admin; account and password stay)
 //   {"action":"sconfirm","adminKey":"...","confirm":"password or admin key"} -> {"ok":true}  (admin; the sensitive-action password check)
 //
 // Tables used: visits, pins, attempts, tokens, workers, plan, admins - created automatically on first use.
@@ -88,7 +89,7 @@ module.exports = async function (context, req) {
     const isAdmin = adminIsKey || !!whoAdmin;
     const isSuper = adminIsKey || !!(whoAdmin && whoAdmin.super);
 
-    if (action === "ping") return out(200, { ok: true, time: new Date().toISOString(), ver: "v43" });
+    if (action === "ping") return out(200, { ok: true, time: new Date().toISOString(), ver: "v45" });
     if (action === "adminping") {
       if (!isAdmin) return out(403, { ok: false, error: "Admin key did not match" });
       return out(200, { ok: true });
@@ -265,6 +266,21 @@ module.exports = async function (context, req) {
       tl.forEach(function (e) { let d = {}; try { d = JSON.parse(e.data || "{}"); } catch (err) { d = {}; } if (d && d.role === "admin" && adminSlug(String(d.name || "")) === low) kills.push(delEntity(cfg, "tokens", "admin", e.RowKey)); });
       for (let i = 0; i < kills.length; i += 8) await Promise.all(kills.slice(i, i + 8));
       return out(200, { ok: true, name: name });
+    }
+
+    if (action === "akill") {
+      // Force-sign-out: ends every admin session for this name. Less than adel:
+      // the account and password stay, they just sign in again.
+      if (!isSuper) return out(403, { ok: false, error: "Only the super admin can force admins out." });
+      const name2 = String(body.name || "").trim();
+      if (!name2) return out(400, { ok: false, error: "Missing name" });
+      const low2 = adminSlug(name2);
+      await ensureTable(cfg, "tokens");
+      const tl2 = await readPartition(cfg, "tokens", "admin");
+      const kills2 = [];
+      tl2.forEach(function (e) { let d = {}; try { d = JSON.parse(e.data || "{}"); } catch (err) { d = {}; } if (d && d.role === "admin" && adminSlug(String(d.name || "")) === low2) kills2.push(delEntity(cfg, "tokens", "admin", e.RowKey)); });
+      for (let i = 0; i < kills2.length; i += 8) await Promise.all(kills2.slice(i, i + 8));
+      return out(200, { ok: true, name: name2, killed: kills2.length });
     }
 
     if (action === "setpin") {
